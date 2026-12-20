@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { RefreshCw, Scale } from 'lucide-react';
-import type { Profile, WeightLog } from '@/types';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Download, RefreshCw, Scale, Upload } from 'lucide-react';
+import type { BackupPayload, Profile, WeightLog } from '@/types';
 import { DEFAULT_ACTIVITY_FACTOR, KCAL_PER_KG } from '@/lib/constants';
 import {
   addDaysLocalDate,
@@ -11,7 +11,13 @@ import {
   getTodayLocalDate,
 } from '@/lib/dates';
 import { formatNumber, parseDecimalInput, roundMacro } from '@/lib/nutrition';
+import {
+  exportAllData,
+  importAllData,
+  validateBackupPayload,
+} from '@/lib/dataStore';
 import { calculateBMR, calculateDailyBaseline } from '@/lib/quest';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 
 interface QuestSettingsTabProps {
   profile: Profile;
@@ -19,6 +25,7 @@ interface QuestSettingsTabProps {
   onSaveProfile: (patch: Partial<Omit<Profile, 'id' | 'created_at'>>) => Promise<void>;
   onAddWeightLog: (weightKg: number, localDate?: string) => Promise<void>;
   onRecalculateAll: () => Promise<void>;
+  onDataRestored: () => Promise<void>;
   onNotify: (message: string, tone?: 'success' | 'error') => void;
 }
 
@@ -28,6 +35,7 @@ export function QuestSettingsTab({
   onSaveProfile,
   onAddWeightLog,
   onRecalculateAll,
+  onDataRestored,
   onNotify,
 }: QuestSettingsTabProps) {
   const [name, setName] = useState(profile.name);
@@ -52,6 +60,8 @@ export function QuestSettingsTab({
     profile.current_weight_kg ? String(profile.current_weight_kg) : '',
   );
   const [saving, setSaving] = useState(false);
+  const [pendingBackup, setPendingBackup] = useState<BackupPayload | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setName(profile.name);
@@ -162,6 +172,63 @@ export function QuestSettingsTab({
       onNotify('Réglages enregistrés et Quête recalculée !', 'success');
     } catch {
       onNotify('Erreur lors de la sauvegarde des réglages.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleExportJson = async () => {
+    setSaving(true);
+    try {
+      const payload = await exportAllData();
+      const blob = new Blob([JSON.stringify(payload, null, 2)], {
+        type: 'application/json',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `suivi-sauvegarde-${getTodayLocalDate()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      onNotify('Sauvegarde JSON exportée.', 'success');
+    } catch {
+      onNotify("Erreur lors de l'export JSON.", 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleImportFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = validateBackupPayload(JSON.parse(text));
+      setPendingBackup(parsed);
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : 'Fichier JSON invalide.',
+        'error',
+      );
+    }
+  };
+
+  const handleConfirmImport = async () => {
+    if (!pendingBackup) return;
+    const backup = pendingBackup;
+    setPendingBackup(null);
+    setSaving(true);
+    try {
+      await importAllData(backup);
+      await onDataRestored();
+      onNotify('Données restaurées avec succès !', 'success');
+    } catch {
+      onNotify("Erreur lors de la restauration JSON.", 'error');
     } finally {
       setSaving(false);
     }
@@ -460,6 +527,55 @@ export function QuestSettingsTab({
         <RefreshCw className={`h-4 w-4 ${saving ? 'animate-spin' : ''}`} />
         Recalculer et synchroniser tout
       </button>
+
+      {/* 7. Sauvegarde Export / Import JSON */}
+      <section className="space-y-3 rounded-3xl border border-[#27272a] bg-[#121216] p-4">
+        <div>
+          <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
+            Sauvegarde &amp; Restauration (JSON)
+          </h2>
+          <p className="mt-1 text-[11px] text-zinc-500">
+            Exporte ou restaure l&apos;ensemble des données (2 profils, aliments,
+            recettes, repas, pesées et réglages Quête).
+          </p>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={handleExportJson}
+            disabled={saving}
+            className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#27272a] bg-zinc-950 py-2.5 text-xs font-semibold text-zinc-200 hover:border-[#10b981] disabled:opacity-50"
+          >
+            <Download className="h-3.5 w-3.5 text-[#10b981]" />
+            Exporter JSON
+          </button>
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={saving}
+            className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#27272a] bg-zinc-950 py-2.5 text-xs font-semibold text-zinc-200 hover:border-[#f97316] disabled:opacity-50"
+          >
+            <Upload className="h-3.5 w-3.5 text-[#f97316]" />
+            Importer JSON
+          </button>
+        </div>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="application/json,.json"
+          onChange={handleImportFileChange}
+          className="hidden"
+        />
+      </section>
+
+      <ConfirmDialog
+        open={Boolean(pendingBackup)}
+        title="Restaurer cette sauvegarde ?"
+        description={`Cette action remplacera toutes les données actuelles (${pendingBackup?.profiles.length ?? 0} profils, ${pendingBackup?.foods.length ?? 0} aliments, ${pendingBackup?.recipes.length ?? 0} recettes, ${pendingBackup?.meals.length ?? 0} repas).`}
+        confirmLabel="Écraser & Restaurer"
+        onCancel={() => setPendingBackup(null)}
+        onConfirm={handleConfirmImport}
+      />
     </div>
   );
 }

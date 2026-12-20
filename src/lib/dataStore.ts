@@ -1,7 +1,10 @@
 import type {
+  BackupPayload,
   DailyCalorieRow,
   Food,
+  FoodCascadeResult,
   FoodType,
+  FoodUpdateOptions,
   ItemUnit,
   Macros,
   Meal,
@@ -19,7 +22,12 @@ import type {
 } from '@/types';
 import { DEFAULT_ACTIVITY_FACTOR, STORAGE_KEYS } from './constants';
 import { getTodayLocalDate } from './dates';
-import { extractMacros, generateClientId } from './nutrition';
+import {
+  computeFoodCascadeMacros,
+  extractMacros,
+  generateClientId,
+  roundMacro,
+} from './nutrition';
 import { getSupabaseClient, isSupabaseConfigured } from './supabase';
 
 // =============================================================================
@@ -395,6 +403,160 @@ export async function updateFood(id: string, patch: Partial<FoodInput>): Promise
     .single();
   if (error) throw error;
   return normalizeFood(data as Record<string, unknown>);
+}
+
+export async function getFoodLinkedCounts(
+  foodId: string,
+  profileId: string,
+): Promise<{ mealItemsCount: number; recipeItemsCount: number }> {
+  const sb = getSupabaseClient();
+  if (!sb) {
+    const db = readLocalDb();
+    const profileMealIds = new Set(
+      db.meals.filter((m) => m.profile_id === profileId).map((m) => m.id),
+    );
+    const mealItemsCount = db.meal_items.filter(
+      (it) => it.food_id === foodId && profileMealIds.has(it.meal_id),
+    ).length;
+    const recipeItemsCount = db.recipe_items.filter(
+      (it) => it.food_id === foodId,
+    ).length;
+    return { mealItemsCount, recipeItemsCount };
+  }
+
+  const [{ count: mealItemsCount, error: mErr }, { count: recipeItemsCount, error: rErr }] =
+    await Promise.all([
+      sb
+        .from('meal_items')
+        .select('id, meals!inner(profile_id)', { count: 'exact', head: true })
+        .eq('food_id', foodId)
+        .eq('meals.profile_id', profileId),
+      sb
+        .from('recipe_items')
+        .select('id', { count: 'exact', head: true })
+        .eq('food_id', foodId),
+    ]);
+  if (mErr) throw mErr;
+  if (rErr) throw rErr;
+  return {
+    mealItemsCount: mealItemsCount ?? 0,
+    recipeItemsCount: recipeItemsCount ?? 0,
+  };
+}
+
+export async function updateFoodWithOptions(
+  id: string,
+  patch: FoodInput,
+  options?: FoodUpdateOptions,
+): Promise<FoodCascadeResult> {
+  const updatedFood = await updateFood(id, {
+    ...patch,
+    name: patch.name.trim(),
+  });
+
+  let updatedCount = 0;
+  let skippedCount = 0;
+
+  const doMealItems = Boolean(options?.updateProfileMealItems && options?.profileId);
+  const doRecipeItems = Boolean(options?.updateRecipeItems);
+
+  if (!doMealItems && !doRecipeItems) {
+    return { food: updatedFood, updatedCount: 0, skippedCount: 0 };
+  }
+
+  const sb = getSupabaseClient();
+  if (!sb) {
+    const db = readLocalDb();
+    if (doMealItems && options?.profileId) {
+      const profileMealIds = new Set(
+        db.meals.filter((m) => m.profile_id === options.profileId).map((m) => m.id),
+      );
+      db.meal_items = db.meal_items.map((it) => {
+        if (it.food_id !== id || !profileMealIds.has(it.meal_id)) return it;
+        const result = computeFoodCascadeMacros(updatedFood, it.quantity, it.unit);
+        if (!result.compatible) {
+          skippedCount += 1;
+          return it;
+        }
+        updatedCount += 1;
+        return { ...it, name: updatedFood.name, ...result.macros };
+      });
+    }
+
+    if (doRecipeItems) {
+      db.recipe_items = db.recipe_items.map((it) => {
+        if (it.food_id !== id) return it;
+        const result = computeFoodCascadeMacros(updatedFood, it.quantity, it.unit);
+        if (!result.compatible) {
+          skippedCount += 1;
+          return it;
+        }
+        updatedCount += 1;
+        return { ...it, name: updatedFood.name, ...result.macros };
+      });
+    }
+
+    writeLocalDb(db);
+    return { food: updatedFood, updatedCount, skippedCount };
+  }
+
+  // Supabase mode
+  if (doMealItems && options?.profileId) {
+    const { data: linkedMealItems, error: mErr } = await sb
+      .from('meal_items')
+      .select('id, quantity, unit, meals!inner(profile_id)')
+      .eq('food_id', id)
+      .eq('meals.profile_id', options.profileId);
+    if (mErr) throw mErr;
+
+    for (const row of linkedMealItems ?? []) {
+      const r = row as Record<string, unknown>;
+      const result = computeFoodCascadeMacros(
+        updatedFood,
+        Number(r.quantity) || 0,
+        String(r.unit ?? ''),
+      );
+      if (!result.compatible) {
+        skippedCount += 1;
+        continue;
+      }
+      const { error: uErr } = await sb
+        .from('meal_items')
+        .update({ name: updatedFood.name, ...result.macros })
+        .eq('id', String(r.id));
+      if (uErr) throw uErr;
+      updatedCount += 1;
+    }
+  }
+
+  if (doRecipeItems) {
+    const { data: linkedRecipeItems, error: rErr } = await sb
+      .from('recipe_items')
+      .select('id, quantity, unit')
+      .eq('food_id', id);
+    if (rErr) throw rErr;
+
+    for (const row of linkedRecipeItems ?? []) {
+      const r = row as Record<string, unknown>;
+      const result = computeFoodCascadeMacros(
+        updatedFood,
+        Number(r.quantity) || 0,
+        String(r.unit ?? ''),
+      );
+      if (!result.compatible) {
+        skippedCount += 1;
+        continue;
+      }
+      const { error: uErr } = await sb
+        .from('recipe_items')
+        .update({ name: updatedFood.name, ...result.macros })
+        .eq('id', String(r.id));
+      if (uErr) throw uErr;
+      updatedCount += 1;
+    }
+  }
+
+  return { food: updatedFood, updatedCount, skippedCount };
 }
 
 export async function deleteFood(id: string): Promise<void> {
@@ -952,7 +1114,18 @@ export async function searchPastMealItems(
       });
     }
     rows.sort((a, b) => b.consumed_at.localeCompare(a.consumed_at));
-    return rows.slice(0, safeLimit);
+    // Deduplicate by (LOWER(TRIM(name)), unit, ROUND(calories, 1), ROUND(protein, 1))
+    // keeping the most recent entry (already sorted DESC by consumed_at).
+    const seen = new Set<string>();
+    const deduped: PastMealItemRow[] = [];
+    for (const row of rows) {
+      const key = `${row.name.trim().toLowerCase()}|${row.unit}|${roundMacro(row.calories, 1)}|${roundMacro(row.protein, 1)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      deduped.push(row);
+      if (deduped.length >= safeLimit) break;
+    }
+    return deduped;
   }
 
   const { data, error } = await sb.rpc('search_past_meal_items', {
@@ -995,7 +1168,10 @@ export async function getDailyCalories(
   const sb = getSupabaseClient();
   if (!sb) {
     const db = readLocalDb();
-    const map = new Map<string, { calories: number; mealIds: Set<string> }>();
+    const map = new Map<
+      string,
+      { calories: number; mealIds: Set<string>; hasEstimation: boolean }
+    >();
     const mealsById = new Map<string, Meal>();
     for (const m of db.meals) {
       if (
@@ -1013,9 +1189,13 @@ export async function getDailyCalories(
       const entry = map.get(meal.local_date) ?? {
         calories: 0,
         mealIds: new Set<string>(),
+        hasEstimation: false,
       };
       entry.calories += Number(it.calories) || 0;
       entry.mealIds.add(meal.id);
+      if (!meal.is_exact || !it.is_exact) {
+        entry.hasEstimation = true;
+      }
       map.set(meal.local_date, entry);
     }
     return [...map.entries()]
@@ -1025,6 +1205,7 @@ export async function getDailyCalories(
         local_date,
         total_calories: v.calories,
         meal_count: v.mealIds.size,
+        has_estimation: v.hasEstimation,
       }));
   }
 
@@ -1038,6 +1219,7 @@ export async function getDailyCalories(
     local_date: String(row.local_date),
     total_calories: Number(row.total_calories) || 0,
     meal_count: Number(row.meal_count) || 0,
+    has_estimation: Boolean(row.has_estimation),
   }));
 }
 
@@ -1180,4 +1362,208 @@ export async function addWeightLog(
     },
     profile: updatedProfile,
   };
+}
+
+// =============================================================================
+// Full JSON Backup Export / Import (Supabase + localStorage)
+// =============================================================================
+
+export async function exportAllData(): Promise<BackupPayload> {
+  const sb = getSupabaseClient();
+  const exported_at = new Date().toISOString();
+  if (!sb) {
+    const db = readLocalDb();
+    return {
+      version: 1,
+      exported_at,
+      profiles: db.profiles,
+      foods: db.foods,
+      recipes: db.recipes,
+      recipe_items: db.recipe_items,
+      meals: db.meals,
+      meal_items: db.meal_items,
+      weight_logs: db.weight_logs,
+      quest_day_settings: db.quest_day_settings,
+    };
+  }
+
+  const [
+    profilesRes,
+    foodsRes,
+    recipesRes,
+    recipeItemsRes,
+    mealsRes,
+    mealItemsRes,
+    weightLogsRes,
+    daySettingsRes,
+  ] = await Promise.all([
+    sb.from('profiles').select('*'),
+    sb.from('foods').select('*'),
+    sb.from('recipes').select('*'),
+    sb.from('recipe_items').select('*'),
+    sb.from('meals').select('*'),
+    sb.from('meal_items').select('*'),
+    sb.from('weight_logs').select('*'),
+    sb.from('quest_day_settings').select('*'),
+  ]);
+
+  const errors = [
+    profilesRes.error,
+    foodsRes.error,
+    recipesRes.error,
+    recipeItemsRes.error,
+    mealsRes.error,
+    mealItemsRes.error,
+    weightLogsRes.error,
+    daySettingsRes.error,
+  ].filter(Boolean);
+  if (errors.length > 0) throw errors[0];
+
+  return {
+    version: 1,
+    exported_at,
+    profiles: (profilesRes.data ?? []).map((r) =>
+      normalizeProfile(r as Record<string, unknown>),
+    ),
+    foods: (foodsRes.data ?? []).map((r) =>
+      normalizeFood(r as Record<string, unknown>),
+    ),
+    recipes: (recipesRes.data ?? []).map((r) => {
+      const rec = normalizeRecipe({
+        ...(r as Record<string, unknown>),
+        recipe_items: [],
+      });
+      const { items: _items, ...rest } = rec;
+      void _items;
+      return rest;
+    }),
+    recipe_items: (recipeItemsRes.data ?? []).map((r) =>
+      normalizeRecipeItem(r as Record<string, unknown>),
+    ),
+    meals: (mealsRes.data ?? []).map((r) => {
+      const m = normalizeMeal({
+        ...(r as Record<string, unknown>),
+        meal_items: [],
+      });
+      const { items: _items, ...rest } = m;
+      void _items;
+      return rest;
+    }),
+    meal_items: (mealItemsRes.data ?? []).map((r) =>
+      normalizeMealItem(r as Record<string, unknown>),
+    ),
+    weight_logs: (weightLogsRes.data ?? []).map((r) => {
+      const row = r as Record<string, unknown>;
+      return {
+        id: String(row.id),
+        profile_id: String(row.profile_id),
+        weight_kg: Number(row.weight_kg),
+        local_date: String(row.local_date),
+        recorded_at: String(row.recorded_at),
+      };
+    }),
+    quest_day_settings: (daySettingsRes.data ?? []).map((r) => {
+      const row = r as Record<string, unknown>;
+      return {
+        profile_id: String(row.profile_id),
+        local_date: String(row.local_date),
+        is_ignored: Boolean(row.is_ignored),
+        reason: row.reason ? String(row.reason) : null,
+      };
+    }),
+  };
+}
+
+export function validateBackupPayload(raw: unknown): BackupPayload {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('Fichier JSON invalide.');
+  }
+  const obj = raw as Record<string, unknown>;
+  const requiredArrays = [
+    'profiles',
+    'foods',
+    'recipes',
+    'recipe_items',
+    'meals',
+    'meal_items',
+    'weight_logs',
+    'quest_day_settings',
+  ] as const;
+
+  for (const key of requiredArrays) {
+    if (!Array.isArray(obj[key])) {
+      throw new Error(`Section manquante ou invalide : "${key}".`);
+    }
+  }
+  if ((obj.profiles as unknown[]).length === 0) {
+    throw new Error('La sauvegarde doit contenir au moins un profil.');
+  }
+
+  return {
+    version: 1,
+    exported_at:
+      typeof obj.exported_at === 'string'
+        ? obj.exported_at
+        : new Date().toISOString(),
+    profiles: obj.profiles as Profile[],
+    foods: obj.foods as Food[],
+    recipes: obj.recipes as Recipe[],
+    recipe_items: obj.recipe_items as RecipeItem[],
+    meals: obj.meals as Meal[],
+    meal_items: obj.meal_items as MealItem[],
+    weight_logs: obj.weight_logs as WeightLog[],
+    quest_day_settings: obj.quest_day_settings as QuestDaySetting[],
+  };
+}
+
+export async function importAllData(rawPayload: BackupPayload): Promise<void> {
+  const payload = validateBackupPayload(rawPayload);
+  const sb = getSupabaseClient();
+  if (!sb) {
+    writeLocalDb({
+      profiles: payload.profiles,
+      foods: payload.foods,
+      recipes: payload.recipes,
+      recipe_items: payload.recipe_items,
+      meals: payload.meals,
+      meal_items: payload.meal_items,
+      weight_logs: payload.weight_logs,
+      quest_day_settings: payload.quest_day_settings,
+    });
+    return;
+  }
+
+  // Delete child -> parent
+  const nilUuid = '00000000-0000-0000-0000-000000000000';
+  const deletions = [
+    sb.from('meal_items').delete().neq('id', nilUuid),
+    sb.from('meals').delete().neq('id', nilUuid),
+    sb.from('recipe_items').delete().neq('id', nilUuid),
+    sb.from('recipes').delete().neq('id', nilUuid),
+    sb.from('weight_logs').delete().neq('id', nilUuid),
+    sb.from('quest_day_settings').delete().neq('profile_id', nilUuid),
+    sb.from('foods').delete().neq('id', nilUuid),
+    sb.from('profiles').delete().neq('id', nilUuid),
+  ];
+  for (const req of deletions) {
+    const { error } = await req;
+    if (error) throw error;
+  }
+
+  // Insert parent -> child
+  const insertions: Array<{ table: string; rows: unknown[] }> = [
+    { table: 'profiles', rows: payload.profiles },
+    { table: 'foods', rows: payload.foods },
+    { table: 'recipes', rows: payload.recipes },
+    { table: 'recipe_items', rows: payload.recipe_items },
+    { table: 'meals', rows: payload.meals },
+    { table: 'meal_items', rows: payload.meal_items },
+    { table: 'weight_logs', rows: payload.weight_logs },
+    { table: 'quest_day_settings', rows: payload.quest_day_settings },
+  ];
+  for (const step of insertions) {
+    if (step.rows.length === 0) continue;
+    const { error } = await sb.from(step.table).insert(step.rows);
+    if (error) throw error;
+  }
 }

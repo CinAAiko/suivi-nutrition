@@ -22,12 +22,19 @@ import { roundMacro } from './nutrition';
  * - Female: 10 × weight_kg + 6.25 × height_cm − 5 × age − 161
  */
 export function calculateBMR(
-  profile: Pick<Profile, 'sex' | 'height_cm' | 'birth_date' | 'current_weight_kg' | 'start_weight_kg'>,
-  todayLocalDate?: string,
+  profile: Pick<
+    Profile,
+    'sex' | 'height_cm' | 'birth_date' | 'current_weight_kg' | 'start_weight_kg'
+  >,
+  targetLocalDate?: string,
+  overrideWeightKg?: number | null,
 ): number | null {
-  const weight = profile.current_weight_kg ?? profile.start_weight_kg;
+  const weight =
+    overrideWeightKg !== undefined
+      ? overrideWeightKg
+      : (profile.current_weight_kg ?? profile.start_weight_kg);
   const height = profile.height_cm;
-  const age = calculateAgeFromBirthDate(profile.birth_date, todayLocalDate);
+  const age = calculateAgeFromBirthDate(profile.birth_date, targetLocalDate);
 
   if (
     !profile.sex ||
@@ -47,14 +54,43 @@ export function calculateBMR(
 export function calculateDailyBaseline(
   profile: Pick<
     Profile,
-    'sex' | 'height_cm' | 'birth_date' | 'current_weight_kg' | 'start_weight_kg' | 'activity_factor'
+    | 'sex'
+    | 'height_cm'
+    | 'birth_date'
+    | 'current_weight_kg'
+    | 'start_weight_kg'
+    | 'activity_factor'
   >,
-  todayLocalDate?: string,
+  targetLocalDate?: string,
+  overrideWeightKg?: number | null,
 ): number | null {
-  const bmr = calculateBMR(profile, todayLocalDate);
+  const bmr = calculateBMR(profile, targetLocalDate, overrideWeightKg);
   if (bmr === null) return null;
-  const factor = profile.activity_factor > 0 ? profile.activity_factor : DEFAULT_ACTIVITY_FACTOR;
+  const factor =
+    profile.activity_factor > 0 ? profile.activity_factor : DEFAULT_ACTIVITY_FACTOR;
   return Math.round(bmr * factor);
+}
+
+/**
+ * Returns the effective weight on date D: the latest weight_log with
+ * local_date <= D (ordered by local_date DESC, recorded_at DESC).
+ * Falls back to start_weight_kg, then current_weight_kg.
+ */
+export function getWeightForDate(
+  localDate: string,
+  sortedWeightLogsDesc: ReadonlyArray<WeightLog>,
+  startWeightKg: number | null,
+  currentWeightKg: number | null,
+): number | null {
+  for (const log of sortedWeightLogsDesc) {
+    if (log.local_date <= localDate) {
+      const w = Number(log.weight_kg);
+      if (Number.isFinite(w) && w > 0) return w;
+    }
+  }
+  if (startWeightKg !== null && startWeightKg > 0) return startWeightKg;
+  if (currentWeightKg !== null && currentWeightKg > 0) return currentWeightKg;
+  return null;
 }
 
 export interface ComputeQuestStateInput {
@@ -77,8 +113,29 @@ export function computeQuestState({
   const activityFactor =
     profile.activity_factor > 0 ? profile.activity_factor : DEFAULT_ACTIVITY_FACTOR;
 
+  // Sort weight logs by local_date DESC, recorded_at DESC for historical lookup
+  const sortedWeightsDesc = [...weightLogs].sort((a, b) => {
+    const byDate = b.local_date.localeCompare(a.local_date);
+    if (byDate !== 0) return byDate;
+    return b.recorded_at.localeCompare(a.recorded_at);
+  });
+
+  // Exact weigh-in recorded on each date (for display badge)
+  const weightOnExactDate = new Map<string, number>();
+  for (const log of sortedWeightsDesc) {
+    if (!weightOnExactDate.has(log.local_date)) {
+      weightOnExactDate.set(log.local_date, Number(log.weight_kg));
+    }
+  }
+
+  const todayWeightUsed = getWeightForDate(
+    today,
+    sortedWeightsDesc,
+    profile.start_weight_kg,
+    profile.current_weight_kg,
+  );
   const ageYears = calculateAgeFromBirthDate(profile.birth_date, today);
-  const bmr = calculateBMR(profile, today);
+  const bmr = calculateBMR(profile, today, todayWeightUsed);
   const dailyBaseline = bmr !== null ? Math.round(bmr * activityFactor) : null;
 
   const missingFields: string[] = [];
@@ -111,15 +168,6 @@ export function computeQuestState({
     settingsByDate.set(setting.local_date, setting);
   }
 
-  // Keep latest weight log per local_date
-  const weightByDate = new Map<string, number>();
-  const sortedWeights = [...weightLogs].sort((a, b) =>
-    a.recorded_at.localeCompare(b.recorded_at),
-  );
-  for (const log of sortedWeights) {
-    weightByDate.set(log.local_date, Number(log.weight_kg));
-  }
-
   const allDates = enumerateLocalDates(startDate, today);
   const effectiveDates = allDates.length > 0 ? allDates : [today];
 
@@ -133,8 +181,18 @@ export function computeQuestState({
     const setting = settingsByDate.get(localDate);
     const mealCount = row ? Math.max(0, Number(row.meal_count) || 0) : 0;
     const ingested = row ? Math.round(Number(row.total_calories) || 0) : 0;
+    const hasEstimation = Boolean(row?.has_estimation);
     const isIgnored = Boolean(setting?.is_ignored);
-    const baseline = dailyBaseline ?? 0;
+
+    // Per-date historical weight, age, BMR and baseline
+    const weightUsed = getWeightForDate(
+      localDate,
+      sortedWeightsDesc,
+      profile.start_weight_kg,
+      profile.current_weight_kg,
+    );
+    const dayBmr = calculateBMR(profile, localDate, weightUsed);
+    const dayBaseline = dayBmr !== null ? Math.round(dayBmr * activityFactor) : 0;
 
     let status: QuestDayStatus;
     let deficit = 0;
@@ -150,7 +208,7 @@ export function computeQuestState({
     } else {
       status = 'counted';
       countedDays += 1;
-      deficit = baseline > 0 ? baseline - ingested : 0;
+      deficit = dayBaseline > 0 ? dayBaseline - ingested : 0;
     }
 
     runningCumulative += deficit;
@@ -159,13 +217,17 @@ export function computeQuestState({
       local_date: localDate,
       meal_count: mealCount,
       ingested_calories: ingested,
-      baseline_calories: baseline,
+      baseline_calories: dayBaseline,
+      weight_used_kg: weightUsed,
+      has_estimation: hasEstimation,
       status,
       is_ignored: isIgnored,
       reason: setting?.reason ?? null,
       deficit_kcal: Math.round(deficit),
       cumulative_deficit_kcal: Math.round(runningCumulative),
-      weight_kg: weightByDate.has(localDate) ? weightByDate.get(localDate)! : null,
+      weight_kg: weightOnExactDate.has(localDate)
+        ? weightOnExactDate.get(localDate)!
+        : null,
     };
   });
 
@@ -176,6 +238,7 @@ export function computeQuestState({
       const setting = settingsByDate.get(today);
       const mealCount = row ? Math.max(0, Number(row.meal_count) || 0) : 0;
       const ingested = row ? Math.round(Number(row.total_calories) || 0) : 0;
+      const hasEstimation = Boolean(row?.has_estimation);
       const isIgnored = Boolean(setting?.is_ignored);
       const baseline = dailyBaseline ?? 0;
       const status: QuestDayStatus = isIgnored
@@ -189,14 +252,25 @@ export function computeQuestState({
         meal_count: mealCount,
         ingested_calories: ingested,
         baseline_calories: baseline,
+        weight_used_kg: todayWeightUsed,
+        has_estimation: hasEstimation,
         status,
         is_ignored: isIgnored,
         reason: setting?.reason ?? null,
         deficit_kcal: Math.round(deficit),
         cumulative_deficit_kcal: Math.round(runningCumulative),
-        weight_kg: weightByDate.has(today) ? weightByDate.get(today)! : null,
+        weight_kg: weightOnExactDate.has(today)
+          ? weightOnExactDate.get(today)!
+          : null,
       };
     })();
+
+  // Live deficit for today's gauge (even when meal_count === 0 unless ignored)
+  const todayLiveDeficitKcal = todayEntry.is_ignored
+    ? 0
+    : todayEntry.baseline_calories > 0
+      ? Math.round(todayEntry.baseline_calories - todayEntry.ingested_calories)
+      : 0;
 
   const startWeightKg = profile.start_weight_kg;
   const targetWeightKg = profile.target_weight_kg;
@@ -302,6 +376,7 @@ export function computeQuestState({
     emptyDays,
     ignoredDays,
     totalDays: daysAsc.length,
+    todayLiveDeficitKcal,
     todayEntry,
     days: [...daysAsc].reverse(),
     milestones,

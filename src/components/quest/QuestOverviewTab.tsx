@@ -52,6 +52,7 @@ export function QuestOverviewTab({
     estimatedWeightKg,
     dailyBaseline,
     activityFactor,
+    todayLiveDeficitKcal,
     todayEntry,
     currentMilestone,
   } = questState;
@@ -83,17 +84,22 @@ export function QuestOverviewTab({
     );
   }
 
-  // Circular gauge math for today's intake vs baseline
+  // Circular gauge math for today's live deficit vs baseline
+  // Starts full (+Socle) and shrinks as intake consumes the baseline
   const radius = 58;
   const circumference = 2 * Math.PI * radius;
-  const ratio =
-    dailyBaseline && dailyBaseline > 0
-      ? Math.min(1, Math.max(0, todayEntry.ingested_calories / dailyBaseline))
+  const baselineForGauge = todayEntry.baseline_calories || dailyBaseline || 0;
+  const isSurplusToday = !todayEntry.is_ignored && todayLiveDeficitKcal < 0;
+  const gaugeProgressRatio =
+    baselineForGauge > 0 && !todayEntry.is_ignored
+      ? isSurplusToday
+        ? 1
+        : Math.min(1, Math.max(0, todayLiveDeficitKcal / baselineForGauge))
       : 0;
-  const dashOffset = circumference * (1 - ratio);
+  const dashOffset = circumference * (1 - gaugeProgressRatio);
 
-  const todayFatGrams = Math.round((todayEntry.deficit_kcal / KCAL_PER_KG) * 1000);
-  const todayDeficitSign = todayEntry.deficit_kcal >= 0 ? '+' : '';
+  const todayFatGrams = Math.round((todayLiveDeficitKcal / KCAL_PER_KG) * 1000);
+  const todayDeficitSign = todayLiveDeficitKcal >= 0 ? '+' : '';
   const cumulSign = cumulativeDeficitKcal >= 0 ? '+' : '';
 
   return (
@@ -281,12 +287,12 @@ export function QuestOverviewTab({
               strokeWidth="12"
               fill="none"
             />
-            {todayEntry.status === 'counted' && (
+            {!todayEntry.is_ignored && (
               <circle
                 cx="70"
                 cy="70"
                 r={radius}
-                stroke="url(#questGaugeGrad)"
+                stroke={isSurplusToday ? '#ef4444' : 'url(#questGaugeGrad)'}
                 strokeWidth="12"
                 strokeLinecap="round"
                 fill="none"
@@ -297,33 +303,24 @@ export function QuestOverviewTab({
             )}
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center px-3 text-center">
-            {todayEntry.status === 'ignored' ? (
+            {todayEntry.is_ignored ? (
               <>
                 <span className="text-xs font-bold text-zinc-400">
                   Jour ignoré
                 </span>
                 <span className="text-[10px] text-zinc-500">non compté</span>
               </>
-            ) : todayEntry.status === 'empty' ? (
-              <>
-                <span className="text-xs font-bold text-zinc-300">
-                  En attente
-                </span>
-                <span className="mt-0.5 text-[10px] leading-tight text-zinc-500">
-                  0 kcal compté dans le cumul
-                </span>
-              </>
             ) : (
               <>
                 <span
                   className={`text-xl font-extrabold tabular-nums ${
-                    todayEntry.deficit_kcal >= 0
+                    todayLiveDeficitKcal >= 0
                       ? 'text-white'
                       : 'text-red-400'
                   }`}
                 >
                   {todayDeficitSign}
-                  {formatNumber(todayEntry.deficit_kcal, 0)}
+                  {formatNumber(todayLiveDeficitKcal, 0)}
                 </span>
                 <span className="text-[10px] text-zinc-400">kcal</span>
                 <span className="mt-1 rounded-full bg-[#3b82f6]/20 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-[#38bdf8]">
@@ -402,14 +399,14 @@ export function QuestOverviewTab({
             Impact du jour :{' '}
             <strong
               className={
-                todayEntry.status === 'counted' && todayEntry.deficit_kcal > 0
+                !todayEntry.is_ignored && todayLiveDeficitKcal > 0
                   ? 'text-pink-300'
                   : 'text-zinc-300'
               }
             >
-              {todayEntry.status === 'counted'
-                ? `${todayEntry.deficit_kcal >= 0 ? '−' : '+'}${formatNumber(Math.abs(todayEntry.deficit_kcal), 0)} kcal`
-                : '0 kcal'}
+              {todayEntry.is_ignored
+                ? '0 kcal'
+                : `${todayLiveDeficitKcal >= 0 ? '−' : '+'}${formatNumber(Math.abs(todayLiveDeficitKcal), 0)} kcal`}
             </strong>
           </div>
         </section>

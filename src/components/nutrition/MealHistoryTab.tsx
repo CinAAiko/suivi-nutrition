@@ -17,6 +17,7 @@ import type {
   Food,
   MealItem,
   MealWithItems,
+  NormalizedManualDraft,
   RecipeWithItems,
 } from '@/types';
 import {
@@ -32,6 +33,7 @@ import {
   extractMacros,
   formatNumber,
   generateClientId,
+  normalizePastItemToManualDraft,
   sumMacros,
 } from '@/lib/nutrition';
 import type { FoodInput, MealInput, MealItemInput } from '@/lib/dataStore';
@@ -50,6 +52,7 @@ interface MealHistoryTabProps {
     consumedAt: string,
   ) => Promise<void>;
   onLoadMealIntoComposer: (items: DraftMealItem[]) => void;
+  onCopyItemToManual: (draft: NormalizedManualDraft) => void;
   onSaveAsRecipe: (items: DraftRecipeItem[], suggestedName?: string) => void;
   onAddFoodToCatalog: (input: FoodInput) => Promise<Food>;
   onUpdateMeal: (
@@ -68,6 +71,7 @@ export function MealHistoryTab({
   meals,
   onCopyMeal,
   onLoadMealIntoComposer,
+  onCopyItemToManual,
   onSaveAsRecipe,
   onAddFoodToCatalog,
   onUpdateMeal,
@@ -445,6 +449,18 @@ export function MealHistoryTab({
               className="w-full rounded-2xl border border-[#27272a] bg-zinc-950 px-4 py-3 text-left text-xs font-semibold text-white hover:border-[#10b981]"
             >
               Ajouter au repas en cours
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onCopyItemToManual(
+                  normalizePastItemToManualDraft(itemActionTarget),
+                );
+                setItemActionTarget(null);
+              }}
+              className="w-full rounded-2xl border border-[#27272a] bg-zinc-950 px-4 py-3 text-left text-xs font-semibold text-[#38bdf8] hover:border-[#38bdf8]"
+            >
+              Copier en libre (Manuel)
             </button>
             <button
               type="button"

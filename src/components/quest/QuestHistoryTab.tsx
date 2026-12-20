@@ -94,6 +94,11 @@ export function QuestHistoryTab({
                         Vide (0 kcal)
                       </span>
                     )}
+                    {day.has_estimation && (
+                      <span className="rounded-full bg-[#9333ea]/25 px-2 py-0.5 text-[9px] font-semibold text-purple-300">
+                        Estimation
+                      </span>
+                    )}
                   </div>
                   <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[10px] text-zinc-400">
                     <span>
@@ -135,6 +140,11 @@ export function QuestHistoryTab({
                   <div className="font-semibold text-zinc-300">
                     {formatNumber(day.baseline_calories, 0)}
                   </div>
+                  {day.weight_used_kg !== null && (
+                    <div className="text-[9px] text-zinc-500">
+                      {formatNumber(day.weight_used_kg, 1)} kg
+                    </div>
+                  )}
                 </div>
                 <div>
                   <div className="text-zinc-500">Ingéré</div>

@@ -14,7 +14,7 @@ import {
   Trash2,
   Utensils,
 } from 'lucide-react';
-import type { Food, FoodSortOption } from '@/types';
+import type { Food, FoodSortOption, FoodUpdateOptions } from '@/types';
 import { FOOD_CATEGORIES } from '@/lib/constants';
 import { extractMacros, filterAndSortFoods } from '@/lib/nutrition';
 import { parseAiFoodJson, type ParsedAiFoodData } from '@/lib/aiJson';
@@ -24,15 +24,21 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { FoodFormModal } from './FoodFormModal';
 
 interface FoodsTabProps {
+  profileId: string;
   foods: Food[];
   onCreateFood: (input: FoodInput) => Promise<Food>;
-  onUpdateFood: (id: string, patch: Partial<FoodInput>) => Promise<void>;
+  onUpdateFood: (
+    id: string,
+    patch: FoodInput,
+    options?: FoodUpdateOptions,
+  ) => Promise<void>;
   onDeleteFood: (id: string) => Promise<void>;
   onUseFoodInMeal: (foodId: string) => void;
   onNotify: (message: string, tone?: 'success' | 'error') => void;
 }
 
 export function FoodsTab({
+  profileId,
   foods,
   onCreateFood,
   onUpdateFood,
@@ -397,6 +403,7 @@ export function FoodsTab({
       <FoodFormModal
         open={modalOpen}
         mode={modalMode}
+        profileId={profileId}
         initialFood={modalFood}
         initialAiData={modalAiData}
         duplicateNameSuffix={modalDuplicateSuffix}
@@ -405,10 +412,7 @@ export function FoodsTab({
           await onCreateFood(input);
           onNotify(`« ${input.name} » ajouté au catalogue partagé.`, 'success');
         }}
-        onUpdate={async (id, patch) => {
-          await onUpdateFood(id, patch);
-          onNotify('Aliment mis à jour dans le catalogue partagé.', 'success');
-        }}
+        onUpdate={onUpdateFood}
         onDelete={async (id) => {
           await onDeleteFood(id);
           onNotify('Aliment supprimé du catalogue partagé.', 'success');

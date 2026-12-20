@@ -8,7 +8,9 @@ import type {
   DraftMealItem,
   DraftRecipeItem,
   Food,
+  FoodUpdateOptions,
   MealWithItems,
+  NormalizedManualDraft,
   NutritionTab,
   Profile,
   QuestDaySetting,
@@ -36,7 +38,7 @@ import {
   getRecipes,
   getWeightLogs,
   setQuestDayIgnored,
-  updateFood,
+  updateFoodWithOptions,
   updateMeal,
   updateProfile,
   updateRecipe,
@@ -89,6 +91,8 @@ export function AppShell() {
   const [preselectedRecipeId, setPreselectedRecipeId] = useState<string | null>(
     null,
   );
+  const [prefilledManualDraft, setPrefilledManualDraft] =
+    useState<NormalizedManualDraft | null>(null);
   const [recipePrefill, setRecipePrefill] = useState<RecipePrefillDraft | null>(
     null,
   );
@@ -229,13 +233,41 @@ export function AppShell() {
     return created;
   };
 
-  const handleUpdateFood = async (id: string, patch: Partial<FoodInput>) => {
-    const updated = await updateFood(id, patch);
+  const handleUpdateFood = async (
+    id: string,
+    patch: FoodInput,
+    options?: FoodUpdateOptions,
+  ) => {
+    const { food: updated, updatedCount, skippedCount } =
+      await updateFoodWithOptions(id, patch, options);
     setFoods((prev) =>
       prev
         .map((f) => (f.id === id ? updated : f))
         .sort((a, b) => a.name.localeCompare(b.name, 'fr')),
     );
+
+    if (options?.updateRecipeItems) {
+      const refreshedRecipes = await getRecipes();
+      setRecipes(refreshedRecipes);
+    }
+    if (options?.updateProfileMealItems && activeProfile) {
+      await loadProfileData(activeProfile);
+    }
+
+    if (options?.updateProfileMealItems || options?.updateRecipeItems) {
+      const parts = [
+        'Aliment mis à jour',
+        `${updatedCount} ligne${updatedCount > 1 ? 's' : ''} recalculée${updatedCount > 1 ? 's' : ''}`,
+      ];
+      if (skippedCount > 0) {
+        parts.push(
+          `${skippedCount} ignorée${skippedCount > 1 ? 's' : ''} (unité incompatible)`,
+        );
+      }
+      notify(parts.join(' · '), 'success');
+    } else {
+      notify('Aliment mis à jour dans le catalogue partagé.', 'success');
+    }
   };
 
   const handleDeleteFood = async (id: string) => {
@@ -351,6 +383,32 @@ export function AppShell() {
       prev.map((p) => (p.id === updated.id ? updated : p)),
     );
     setWeightLogs((prev) => [log, ...prev]);
+    await loadProfileData(updated);
+  };
+
+  const handleDataRestored = async () => {
+    const [loadedProfiles, loadedFoods, loadedRecipes] = await Promise.all([
+      getProfiles(),
+      getFoods(),
+      getRecipes(),
+    ]);
+    setProfiles(loadedProfiles);
+    setFoods(loadedFoods);
+    setRecipes(loadedRecipes);
+    const nextProfile =
+      loadedProfiles.find((p) => p.id === activeProfileId) ??
+      loadedProfiles[0] ??
+      null;
+    if (nextProfile) {
+      setActiveProfileId(nextProfile.id);
+      await loadProfileData(nextProfile);
+    }
+  };
+
+  const handleCopyItemToManual = (draft: NormalizedManualDraft) => {
+    setPrefilledManualDraft(draft);
+    setActiveModule('nutrition');
+    setNutritionTab('composer');
   };
 
   // Cross-tab handoffs
@@ -467,10 +525,20 @@ export function AppShell() {
                 meals={meals}
                 draftItems={draftItems}
                 setDraftItems={setDraftItems}
+                todayCaloriesSummary={
+                  questState
+                    ? {
+                        ingested: questState.todayEntry.ingested_calories,
+                        baseline: questState.todayEntry.baseline_calories || null,
+                      }
+                    : undefined
+                }
                 preselectedFoodId={preselectedFoodId}
                 onClearPreselectedFood={() => setPreselectedFoodId(null)}
                 preselectedRecipeId={preselectedRecipeId}
                 onClearPreselectedRecipe={() => setPreselectedRecipeId(null)}
+                prefilledManualDraft={prefilledManualDraft}
+                onClearPrefilledManualDraft={() => setPrefilledManualDraft(null)}
                 onCreateFood={handleCreateFood}
                 onUpdateFood={handleUpdateFood}
                 onDeleteFood={handleDeleteFood}
@@ -484,6 +552,7 @@ export function AppShell() {
 
             {nutritionTab === 'foods' && (
               <FoodsTab
+                profileId={activeProfile.id}
                 foods={foods}
                 onCreateFood={handleCreateFood}
                 onUpdateFood={handleUpdateFood}
@@ -518,6 +587,7 @@ export function AppShell() {
                 meals={meals}
                 onCopyMeal={handleCopyMeal}
                 onLoadMealIntoComposer={handleLoadItemsIntoComposer}
+                onCopyItemToManual={handleCopyItemToManual}
                 onSaveAsRecipe={handleSaveHistoryAsRecipe}
                 onAddFoodToCatalog={handleCreateFood}
                 onUpdateMeal={handleUpdateMeal}
@@ -568,6 +638,7 @@ export function AppShell() {
                 onSaveProfile={handleSaveProfile}
                 onAddWeightLog={handleAddWeightLog}
                 onRecalculateAll={refreshQuestData}
+                onDataRestored={handleDataRestored}
                 onNotify={notify}
               />
             )}

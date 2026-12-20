@@ -17,9 +17,11 @@ import type {
   DraftMealItem,
   Food,
   FoodType,
+  FoodUpdateOptions,
   ItemUnit,
   MacroKey,
   MealWithItems,
+  NormalizedManualDraft,
   PastMealItemRow,
   RecipeWithItems,
   RefBasis,
@@ -32,6 +34,7 @@ import {
   getTodayLocalDate,
 } from '@/lib/dates';
 import {
+  applyManualMacroEdit,
   buildDraftMealItemFromFood,
   buildDraftMealItemFromMealItem,
   buildMealItemsFromRecipe,
@@ -41,6 +44,7 @@ import {
   extractMacros,
   formatNumber,
   generateClientId,
+  normalizePastItemToManualDraft,
   parseDecimalInput,
   rescaleItemMacros,
   sumMacros,
@@ -54,6 +58,7 @@ import {
 } from '@/components/MacroInputsGrid';
 import { MacroSummaryRow } from '@/components/MacroSummaryRow';
 import { EditFoodModal } from './EditFoodModal';
+import { EditItemMacrosModal } from './EditItemMacrosModal';
 
 type SourceMode = 'catalog' | 'manual' | 'history';
 type HistorySubMode = 'items' | 'meals';
@@ -65,12 +70,22 @@ interface MealComposerTabProps {
   meals: MealWithItems[];
   draftItems: DraftMealItem[];
   setDraftItems: React.Dispatch<React.SetStateAction<DraftMealItem[]>>;
+  todayCaloriesSummary?: {
+    ingested: number;
+    baseline: number | null;
+  };
   preselectedFoodId: string | null;
   onClearPreselectedFood: () => void;
   preselectedRecipeId: string | null;
   onClearPreselectedRecipe: () => void;
+  prefilledManualDraft: NormalizedManualDraft | null;
+  onClearPrefilledManualDraft: () => void;
   onCreateFood: (input: FoodInput) => Promise<Food>;
-  onUpdateFood: (id: string, patch: Partial<FoodInput>) => Promise<void>;
+  onUpdateFood: (
+    id: string,
+    patch: FoodInput,
+    options?: FoodUpdateOptions,
+  ) => Promise<void>;
   onDeleteFood: (id: string) => Promise<void>;
   onSaveMeal: (meal: MealInput, items: MealItemInput[]) => Promise<void>;
   onOpenFoodsTab: () => void;
@@ -86,10 +101,13 @@ export function MealComposerTab({
   meals,
   draftItems,
   setDraftItems,
+  todayCaloriesSummary,
   preselectedFoodId,
   onClearPreselectedFood,
   preselectedRecipeId,
   onClearPreselectedRecipe,
+  prefilledManualDraft,
+  onClearPrefilledManualDraft,
   onCreateFood,
   onUpdateFood,
   onDeleteFood,
@@ -117,6 +135,8 @@ export function MealComposerTab({
   const [recipeUnit, setRecipeUnit] = useState<'portion' | 'g' | 'ml'>('portion');
   const [decomposeRecipe, setDecomposeRecipe] = useState(false);
   const [editingFood, setEditingFood] = useState<Food | null>(null);
+  const [editingDraftItem, setEditingDraftItem] =
+    useState<DraftMealItem | null>(null);
 
   // Manual state
   const [manualName, setManualName] = useState('');
@@ -135,6 +155,34 @@ export function MealComposerTab({
   const [historyQuery, setHistoryQuery] = useState('');
   const [pastItems, setPastItems] = useState<PastMealItemRow[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
+
+  const applyNormalizedToManual = (draft: NormalizedManualDraft) => {
+    setManualName(draft.name);
+    setManualFoodType(draft.food_type);
+    setManualQty(String(draft.quantity));
+    setManualUnit(draft.unit);
+    setManualRefBasis(draft.ref_basis);
+    setIsExact(draft.is_exact);
+    setManualMacros({
+      protein: String(draft.macros.protein),
+      calories: String(draft.macros.calories),
+      carbs: String(draft.macros.carbs),
+      sugars: String(draft.macros.sugars),
+      fat: String(draft.macros.fat),
+      saturated_fat: String(draft.macros.saturated_fat),
+      fiber: String(draft.macros.fiber),
+      salt: String(draft.macros.salt),
+    });
+    setSourceMode('manual');
+  };
+
+  // Handle "Copier en libre" coming from MealHistoryTab
+  useEffect(() => {
+    if (!prefilledManualDraft) return;
+    applyNormalizedToManual(prefilledManualDraft);
+    onClearPrefilledManualDraft();
+    onNotify('Entrée copiée dans le formulaire Manuel.', 'success');
+  }, [prefilledManualDraft, onClearPrefilledManualDraft, onNotify]);
 
   // Handle preselected food coming from Aliments tab
   useEffect(() => {
@@ -481,6 +529,36 @@ export function MealComposerTab({
 
   return (
     <div className="space-y-4">
+      {/* Mini-bandeau calorique discret */}
+      {todayCaloriesSummary?.baseline && todayCaloriesSummary.baseline > 0 && (
+        (() => {
+          const remaining = Math.round(
+            todayCaloriesSummary.baseline - todayCaloriesSummary.ingested,
+          );
+          const isSurplus = remaining < 0;
+          return (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#27272a] bg-[#121216] px-3.5 py-2 text-[11px] tabular-nums">
+              <span className="text-zinc-400">
+                Ingéré aujourd&apos;hui :{' '}
+                <strong className="text-white">
+                  {formatNumber(todayCaloriesSummary.ingested, 0)}
+                </strong>{' '}
+                / {formatNumber(todayCaloriesSummary.baseline, 0)} kcal
+              </span>
+              <span
+                className={`font-bold ${
+                  isSurplus ? 'text-red-400' : 'text-[#10b981]'
+                }`}
+              >
+                {isSurplus
+                  ? `+${formatNumber(Math.abs(remaining), 0)} kcal de surplus`
+                  : `reste ${formatNumber(remaining, 0)} kcal`}
+              </span>
+            </div>
+          );
+        })()
+      )}
+
       {/* 1. Date & Heure */}
       <section className="rounded-3xl border border-[#27272a] bg-[#121216] p-3.5">
         <div className="flex items-center gap-2">
@@ -579,6 +657,15 @@ export function MealComposerTab({
                         {item.unit}
                       </span>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => setEditingDraftItem(item)}
+                      aria-label={`Éditer macros de ${item.name}`}
+                      title="Éditer macros"
+                      className="rounded-xl p-1.5 text-zinc-400 transition hover:bg-zinc-800 hover:text-[#10b981]"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => handleRemoveDraftItem(item.clientId)}
@@ -1141,13 +1228,30 @@ export function MealComposerTab({
                           <MacroSummaryRow macros={extractMacros(row)} compact />
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleAddPastItem(row)}
-                        className="shrink-0 rounded-xl bg-[#10b981]/15 px-2.5 py-1.5 text-[11px] font-semibold text-[#10b981] hover:bg-[#10b981]/25"
-                      >
-                        + Ajouter
-                      </button>
+                      <div className="flex shrink-0 flex-col gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleAddPastItem(row)}
+                          className="rounded-xl bg-[#10b981]/15 px-2.5 py-1.5 text-[11px] font-semibold text-[#10b981] hover:bg-[#10b981]/25"
+                        >
+                          + Ajouter
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            applyNormalizedToManual(
+                              normalizePastItemToManualDraft(row),
+                            );
+                            onNotify(
+                              'Entrée copiée dans le formulaire Manuel.',
+                              'success',
+                            );
+                          }}
+                          className="rounded-xl border border-[#27272a] bg-zinc-900 px-2 py-1 text-[10px] font-medium text-[#38bdf8] hover:border-[#38bdf8]/50"
+                        >
+                          Copier en libre
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -1254,15 +1358,36 @@ export function MealComposerTab({
 
       <EditFoodModal
         food={editingFood}
+        profileId={profileId}
         onClose={() => setEditingFood(null)}
-        onSave={async (id, patch) => {
-          await onUpdateFood(id, patch);
-          onNotify('Aliment mis à jour dans le catalogue partagé.', 'success');
-        }}
+        onSave={onUpdateFood}
         onDelete={async (id) => {
           await onDeleteFood(id);
           if (selectedFoodId === id) setSelectedFoodId(null);
           onNotify('Aliment supprimé du catalogue partagé.', 'success');
+        }}
+        onNotify={onNotify}
+      />
+
+      <EditItemMacrosModal
+        open={Boolean(editingDraftItem)}
+        item={editingDraftItem}
+        availableUnits={ITEM_UNITS}
+        onClose={() => setEditingDraftItem(null)}
+        onSave={(edited) => {
+          if (!editingDraftItem) return;
+          const targetId = editingDraftItem.clientId;
+          setDraftItems((prev) =>
+            prev.map((it) =>
+              it.clientId === targetId
+                ? applyManualMacroEdit(it, {
+                    ...edited,
+                    unit: edited.unit as ItemUnit,
+                  })
+                : it,
+            ),
+          );
+          onNotify('Macros mises à jour pour cette entrée.', 'success');
         }}
         onNotify={onNotify}
       />

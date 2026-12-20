@@ -26,12 +26,14 @@ import type {
 import { FOOD_CATEGORIES } from '@/lib/constants';
 import { formatFrenchShortDate } from '@/lib/dates';
 import {
+  applyManualMacroEdit,
   calculateProRataMacros,
   computeRecipeStats,
   deriveMealTitle,
   extractMacros,
   formatNumber,
   generateClientId,
+  normalizePastItemToManualDraft,
   parseDecimalInput,
   rescaleItemMacros,
   scaleMacros,
@@ -50,6 +52,7 @@ import {
 } from '@/components/MacroInputsGrid';
 import { MacroSummaryRow } from '@/components/MacroSummaryRow';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { EditItemMacrosModal } from './EditItemMacrosModal';
 
 type IngredientSource = 'catalog' | 'history' | 'manual';
 
@@ -125,6 +128,8 @@ export function RecipesTab({
   const [manualMacros, setManualMacros] = useState<MacroInputStrings>({
     ...EMPTY_MACRO_STRINGS,
   });
+  const [editingIngredient, setEditingIngredient] =
+    useState<DraftRecipeItem | null>(null);
 
   // Handle prefill from MealComposer or MealHistory
   useEffect(() => {
@@ -426,8 +431,19 @@ export function RecipesTab({
       return;
     }
     const parsedServings = parseDecimalInput(servings);
-    if (parsedServings <= 0) {
+    if (!Number.isFinite(parsedServings) || parsedServings <= 0) {
       onNotify('Le nombre de portions doit être supérieur à 0.', 'error');
+      return;
+    }
+    const trimmedTotalWeight = totalWeight.trim();
+    const parsedTotalWeight = trimmedTotalWeight
+      ? parseDecimalInput(trimmedTotalWeight)
+      : 0;
+    if (trimmedTotalWeight && (!Number.isFinite(parsedTotalWeight) || parsedTotalWeight <= 0)) {
+      onNotify(
+        'Le poids total doit être strictement supérieur à 0 (ou laissé vide).',
+        'error',
+      );
       return;
     }
     setSaving(true);
@@ -436,7 +452,7 @@ export function RecipesTab({
         name: name.trim(),
         categories,
         servings: parsedServings,
-        total_weight_g: liveTotalWeight > 0 ? liveTotalWeight : null,
+        total_weight_g: parsedTotalWeight > 0 ? parsedTotalWeight : null,
         is_liquid: isLiquid,
         note: note.trim() || null,
       };
@@ -683,6 +699,15 @@ export function RecipesTab({
                       <span className="text-[10px] text-zinc-400">{it.unit}</span>
                       <button
                         type="button"
+                        onClick={() => setEditingIngredient(it)}
+                        aria-label={`Éditer macros de ${it.name}`}
+                        title="Éditer macros"
+                        className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 hover:text-[#10b981]"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() =>
                           setItems((prev) =>
                             prev.filter((x) => x.clientId !== it.clientId),
@@ -848,13 +873,45 @@ export function RecipesTab({
                           {formatFrenchShortDate(row.local_date)}
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleAddHistoryIngredient(row)}
-                        className="shrink-0 rounded-lg bg-[#10b981]/20 px-2.5 py-1 text-[11px] font-semibold text-[#10b981]"
-                      >
-                        + Ajouter
-                      </button>
+                      <div className="flex shrink-0 flex-col gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleAddHistoryIngredient(row)}
+                          className="rounded-lg bg-[#10b981]/20 px-2.5 py-1 text-[11px] font-semibold text-[#10b981]"
+                        >
+                          + Ajouter
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const draft = normalizePastItemToManualDraft(row);
+                            setManualName(draft.name);
+                            setManualFoodType(draft.food_type);
+                            setManualQty(String(draft.quantity));
+                            setManualUnit(draft.unit);
+                            setManualRefBasis(draft.ref_basis);
+                            setManualExact(draft.is_exact);
+                            setManualMacros({
+                              protein: String(draft.macros.protein),
+                              calories: String(draft.macros.calories),
+                              carbs: String(draft.macros.carbs),
+                              sugars: String(draft.macros.sugars),
+                              fat: String(draft.macros.fat),
+                              saturated_fat: String(draft.macros.saturated_fat),
+                              fiber: String(draft.macros.fiber),
+                              salt: String(draft.macros.salt),
+                            });
+                            setIngSource('manual');
+                            onNotify(
+                              'Entrée copiée dans Manuel / Est.',
+                              'success',
+                            );
+                          }}
+                          className="rounded-lg border border-[#27272a] bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-[#38bdf8]"
+                        >
+                          Copier en libre
+                        </button>
+                      </div>
                     </div>
                   ))}
                   {pastItems.length === 0 && (
@@ -997,6 +1054,25 @@ export function RecipesTab({
             </div>
           )}
         </section>
+        <EditItemMacrosModal
+          open={Boolean(editingIngredient)}
+          item={editingIngredient}
+          availableUnits={['g', 'ml', 'unité', 'portion']}
+          onClose={() => setEditingIngredient(null)}
+          onSave={(edited) => {
+            if (!editingIngredient) return;
+            const targetId = editingIngredient.clientId;
+            setItems((prev) =>
+              prev.map((it) =>
+                it.clientId === targetId
+                  ? applyManualMacroEdit(it, edited)
+                  : it,
+              ),
+            );
+            onNotify('Macros mises à jour pour cet ingrédient.', 'success');
+          }}
+          onNotify={onNotify}
+        />
       </div>
     );
   }

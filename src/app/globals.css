@@ -15,6 +15,14 @@ body {
   overscroll-behavior-y: none;
 }
 
+@layer base {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
 input[type='date'],
 input[type='time'] {
   color-scheme: dark;

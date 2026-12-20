@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Plus, Search, Sparkles, Trash2 } from 'lucide-react';
+import { Check, Pencil, Plus, Search, Sparkles, Trash2 } from 'lucide-react';
 import type {
   DraftMealItem,
   Food,
@@ -20,6 +20,7 @@ import {
   formatFrenchShortDate,
 } from '@/lib/dates';
 import {
+  applyManualMacroEdit,
   buildDraftMealItemFromFood,
   buildDraftMealItemFromMealItem,
   buildMealItemsFromRecipe,
@@ -28,6 +29,7 @@ import {
   extractMacros,
   formatNumber,
   generateClientId,
+  normalizePastItemToManualDraft,
   parseDecimalInput,
   rescaleItemMacros,
   sumMacros,
@@ -41,6 +43,7 @@ import {
 } from '@/components/MacroInputsGrid';
 import { MacroSummaryRow } from '@/components/MacroSummaryRow';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { EditItemMacrosModal } from './EditItemMacrosModal';
 
 type AddMode = 'catalog' | 'free' | 'history';
 
@@ -98,6 +101,7 @@ export function EditMealModal({
 
   // History inside modal
   const [pastItems, setPastItems] = useState<PastMealItemRow[]>([]);
+  const [editingItem, setEditingItem] = useState<DraftMealItem | null>(null);
 
   useEffect(() => {
     if (!meal) return;
@@ -433,6 +437,15 @@ export function EditMealModal({
                   </button>
                   <button
                     type="button"
+                    onClick={() => setEditingItem(item)}
+                    aria-label={`Éditer macros de ${item.name}`}
+                    title="Éditer macros"
+                    className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 hover:text-[#10b981]"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => handleRemoveItem(item.clientId)}
                     aria-label="Supprimer l'aliment"
                     className="rounded-lg p-1 text-zinc-500 hover:bg-red-500/15 hover:text-red-400"
@@ -641,13 +654,45 @@ export function EditMealModal({
                       {formatFrenchShortDate(row.local_date)}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleAddHistoryItem(row)}
-                    className="shrink-0 rounded-lg bg-[#22d3ee]/20 px-2.5 py-1 text-[11px] font-semibold text-[#22d3ee]"
-                  >
-                    + Ajouter
-                  </button>
+                  <div className="flex shrink-0 flex-col gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleAddHistoryItem(row)}
+                      className="rounded-lg bg-[#22d3ee]/20 px-2.5 py-1 text-[11px] font-semibold text-[#22d3ee]"
+                    >
+                      + Ajouter
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const draft = normalizePastItemToManualDraft(row);
+                        setFreeName(draft.name);
+                        setFreeFoodType(draft.food_type);
+                        setFreeRefBasis(draft.ref_basis);
+                        setExtraQty(String(draft.quantity));
+                        setExtraUnit(draft.unit);
+                        setExtraApprox(!draft.is_exact);
+                        setFreeMacros({
+                          protein: String(draft.macros.protein),
+                          calories: String(draft.macros.calories),
+                          carbs: String(draft.macros.carbs),
+                          sugars: String(draft.macros.sugars),
+                          fat: String(draft.macros.fat),
+                          saturated_fat: String(draft.macros.saturated_fat),
+                          fiber: String(draft.macros.fiber),
+                          salt: String(draft.macros.salt),
+                        });
+                        setAddMode('free');
+                        onNotify(
+                          'Entrée copiée dans Entrée Libre.',
+                          'success',
+                        );
+                      }}
+                      className="rounded-lg border border-[#27272a] bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-[#38bdf8]"
+                    >
+                      Copier en libre
+                    </button>
+                  </div>
                 </div>
               ))}
               {pastItems.length === 0 && (
@@ -721,6 +766,29 @@ export function EditMealModal({
           Supprimer tout ce repas de l&apos;historique
         </button>
       </div>
+
+      <EditItemMacrosModal
+        open={Boolean(editingItem)}
+        item={editingItem}
+        availableUnits={ITEM_UNITS}
+        onClose={() => setEditingItem(null)}
+        onSave={(edited) => {
+          if (!editingItem) return;
+          const targetId = editingItem.clientId;
+          setItems((prev) =>
+            prev.map((it) =>
+              it.clientId === targetId
+                ? applyManualMacroEdit(it, {
+                    ...edited,
+                    unit: edited.unit as ItemUnit,
+                  })
+                : it,
+            ),
+          );
+          onNotify('Macros mises à jour pour ce repas.', 'success');
+        }}
+        onNotify={onNotify}
+      />
 
       <ConfirmDialog
         open={confirmDeleteOpen}

@@ -118,6 +118,7 @@ export interface DailyCalorieRow {
   local_date: string;
   total_calories: number;
   meal_count: number;
+  has_estimation?: boolean;
 }
 
 export interface PastMealItemRow extends Macros {
@@ -186,6 +187,8 @@ export interface QuestDayEntry {
   meal_count: number;
   ingested_calories: number;
   baseline_calories: number;
+  weight_used_kg: number | null;
+  has_estimation: boolean;
   status: QuestDayStatus;
   is_ignored: boolean;
   reason: string | null;
@@ -231,8 +234,44 @@ export interface QuestState {
   emptyDays: number;
   ignoredDays: number;
   totalDays: number;
+  todayLiveDeficitKcal: number;
   todayEntry: QuestDayEntry;
   days: QuestDayEntry[];
   milestones: QuestMilestone[];
   currentMilestone: QuestMilestone | null;
+}
+
+export interface NormalizedManualDraft {
+  name: string;
+  food_type: FoodType;
+  quantity: number;
+  unit: 'g' | 'ml' | 'unité';
+  ref_basis: RefBasis;
+  is_exact: boolean;
+  macros: Macros;
+}
+
+export interface FoodUpdateOptions {
+  profileId?: string;
+  updateProfileMealItems?: boolean;
+  updateRecipeItems?: boolean;
+}
+
+export interface FoodCascadeResult {
+  food: Food;
+  updatedCount: number;
+  skippedCount: number;
+}
+
+export interface BackupPayload {
+  version: 1;
+  exported_at: string;
+  profiles: Profile[];
+  foods: Food[];
+  recipes: Recipe[];
+  recipe_items: RecipeItem[];
+  meals: Meal[];
+  meal_items: MealItem[];
+  weight_logs: WeightLog[];
+  quest_day_settings: QuestDaySetting[];
 }

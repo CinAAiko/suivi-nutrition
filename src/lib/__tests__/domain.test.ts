@@ -8,10 +8,13 @@ import {
   formatFrenchLongDate,
 } from '../dates';
 import {
+  applyManualMacroEdit,
   buildMealItemsFromRecipe,
   calculateProRataMacros,
+  computeFoodCascadeMacros,
   computeRecipeStats,
   filterAndSortFoods,
+  normalizePastItemToManualDraft,
   parseDecimalInput,
   rescaleItemMacros,
 } from '../nutrition';
@@ -394,5 +397,215 @@ describe('quest', () => {
     assert.equal(state.milestones[2].label, 'Palier #3');
     assert.equal(state.milestones[0].status, 'current');
     assert.equal(state.milestones[0].validated_kcal, 300);
+  });
+
+  it('computes historical Socle(D) using weight_logs <= D and age(D)', () => {
+    const state = computeQuestState({
+      profile: {
+        ...baseProfile,
+        birth_date: '1990-12-18', // Turns 36 on 2026-12-18
+        start_weight_kg: 100,
+        current_weight_kg: 90, // Should NOT affect past days!
+        start_date: '2026-12-17',
+      },
+      todayLocalDate: '2026-12-19',
+      dailyCalories: [
+        { local_date: '2026-12-17', total_calories: 2000, meal_count: 2 },
+        { local_date: '2026-12-18', total_calories: 2000, meal_count: 2 },
+        { local_date: '2026-12-19', total_calories: 2000, meal_count: 2, has_estimation: true },
+      ],
+      daySettings: [],
+      weightLogs: [
+        {
+          id: 'w1',
+          profile_id: 'p1',
+          weight_kg: 90,
+          local_date: '2026-12-19',
+          recorded_at: '2026-12-19T08:00:00Z',
+        },
+      ],
+    });
+
+    const day17 = state.days.find((d) => d.local_date === '2026-12-17')!;
+    const day18 = state.days.find((d) => d.local_date === '2026-12-18')!;
+    const day19 = state.days.find((d) => d.local_date === '2026-12-19')!;
+
+    // Dec 17: age 35, weight 100 -> BMR 1000+1125-175+5 = 1955 -> *1.2 = 2346
+    assert.equal(day17.weight_used_kg, 100);
+    assert.equal(day17.baseline_calories, 2346);
+    assert.equal(day17.has_estimation, false);
+
+    // Dec 18: birthday -> age 36, weight still 100 -> BMR 1950 -> *1.2 = 2340
+    assert.equal(day18.weight_used_kg, 100);
+    assert.equal(day18.baseline_calories, 2340);
+
+    // Dec 19: age 36, new weigh-in 90 -> BMR 900+1125-180+5 = 1850 -> *1.2 = 2220
+    assert.equal(day19.weight_used_kg, 90);
+    assert.equal(day19.baseline_calories, 2220);
+    assert.equal(day19.has_estimation, true);
+  });
+
+  it('shows live deficit for today even with 0 meals while excluding empty days from cumul', () => {
+    const state = computeQuestState({
+      profile: {
+        ...baseProfile,
+        start_date: '2026-12-19',
+      },
+      todayLocalDate: '2026-12-20',
+      dailyCalories: [], // 0 meals both yesterday and today
+      daySettings: [],
+      weightLogs: [],
+    });
+
+    assert.equal(state.countedDays, 0);
+    assert.equal(state.emptyDays, 2);
+    assert.equal(state.cumulativeDeficitKcal, 0);
+    assert.equal(state.averageDailyDeficit, 0);
+    // Today gauge still displays full live deficit (+2340 kcal)
+    assert.equal(state.todayLiveDeficitKcal, 2340);
+    assert.equal(state.todayEntry.deficit_kcal, 0);
+  });
+});
+
+describe('cascade, copy-to-manual, and lossless macro edit', () => {
+  it('recalculates compatible units on food cascade and skips incompatible ones', () => {
+    const foodPer100 = {
+      ref_basis: 'per_100' as const,
+      protein: 20,
+      calories: 160,
+      carbs: 10,
+      sugars: 2,
+      fat: 4,
+      saturated_fat: 1,
+      fiber: 3,
+      salt: 0.5,
+    };
+
+    const okGrams = computeFoodCascadeMacros(foodPer100, 150, 'g');
+    assert.equal(okGrams.compatible, true);
+    if (okGrams.compatible) {
+      assert.equal(okGrams.macros.calories, 240);
+      assert.equal(okGrams.macros.protein, 30);
+    }
+
+    const skippedUnit = computeFoodCascadeMacros(foodPer100, 2, 'unité');
+    assert.equal(skippedUnit.compatible, false);
+
+    const foodPerUnit = { ...foodPer100, ref_basis: 'per_unit' as const };
+    const okUnit = computeFoodCascadeMacros(foodPerUnit, 2, 'unité');
+    assert.equal(okUnit.compatible, true);
+    if (okUnit.compatible) {
+      assert.equal(okUnit.macros.calories, 320);
+    }
+    assert.equal(computeFoodCascadeMacros(foodPerUnit, 100, 'g').compatible, false);
+  });
+
+  it('normalizes past items to manual draft with divide-by-zero guardrail', () => {
+    const grams = normalizePastItemToManualDraft({
+      name: 'Poulet',
+      food_type: 'solid',
+      quantity: 150,
+      unit: 'g',
+      is_exact: true,
+      protein: 30,
+      calories: 225,
+      carbs: 0,
+      sugars: 0,
+      fat: 6,
+      saturated_fat: 1.5,
+      fiber: 0,
+      salt: 0.3,
+    });
+    assert.equal(grams.ref_basis, 'per_100');
+    assert.equal(grams.macros.protein, 20);
+    assert.equal(grams.macros.calories, 150);
+
+    const unitItem = normalizePastItemToManualDraft({
+      name: 'Oeuf',
+      food_type: 'solid',
+      quantity: 2,
+      unit: 'unité',
+      is_exact: true,
+      protein: 12,
+      calories: 140,
+      carbs: 1,
+      sugars: 0,
+      fat: 10,
+      saturated_fat: 3,
+      fiber: 0,
+      salt: 0.2,
+    });
+    assert.equal(unitItem.ref_basis, 'per_unit');
+    assert.equal(unitItem.macros.calories, 70);
+
+    const zeroQty = normalizePastItemToManualDraft({
+      name: 'Café',
+      food_type: 'drink',
+      quantity: 0,
+      unit: 'ml',
+      is_exact: false,
+      protein: 1,
+      calories: 20,
+      carbs: 2,
+      sugars: 2,
+      fat: 0.5,
+      saturated_fat: 0.2,
+      fiber: 0,
+      salt: 0,
+    });
+    assert.equal(zeroQty.quantity, 1);
+    assert.equal(zeroQty.ref_basis, 'per_unit');
+    assert.equal(zeroQty.macros.calories, 20);
+  });
+
+  it('updates baseQuantity and baseMacros losslessly on manual macro edit', () => {
+    const initial = {
+      name: 'Bol',
+      quantity: 100,
+      unit: 'g',
+      is_exact: true,
+      protein: 10,
+      calories: 100,
+      carbs: 10,
+      sugars: 2,
+      fat: 2,
+      saturated_fat: 0.5,
+      fiber: 1,
+      salt: 0.1,
+      baseQuantity: 100,
+      baseMacros: {
+        protein: 10,
+        calories: 100,
+        carbs: 10,
+        sugars: 2,
+        fat: 2,
+        saturated_fat: 0.5,
+        fiber: 1,
+        salt: 0.1,
+      },
+    };
+
+    const edited = applyManualMacroEdit(initial, {
+      name: 'Bol enrichi',
+      quantity: 200,
+      unit: 'g',
+      is_exact: false,
+      protein: 40,
+      calories: 400,
+      carbs: 30,
+      sugars: 4,
+      fat: 10,
+      saturated_fat: 2,
+      fiber: 4,
+      salt: 0.5,
+    });
+
+    assert.equal(edited.baseQuantity, 200);
+    assert.equal(edited.baseMacros.calories, 400);
+    assert.equal(edited.is_exact, false);
+    // Subsequent quick quantity change to 50g scales from 200g/400kcal -> 100kcal
+    const rescaled = rescaleItemMacros(edited.baseQuantity, edited.baseMacros, 50);
+    assert.equal(rescaled.calories, 100);
+    assert.equal(rescaled.protein, 10);
   });
 });

@@ -2,10 +2,12 @@ import type {
   DraftMealItem,
   Food,
   FoodSortOption,
+  FoodType,
   ItemUnit,
   MacroKey,
   Macros,
   MealItem,
+  NormalizedManualDraft,
   RecipeWithItems,
   RefBasis,
 } from '@/types';
@@ -347,4 +349,122 @@ export function filterAndSortFoods(
     }
   });
   return sorted;
+}
+
+/**
+ * Safely computes updated macros for a linked meal_item / recipe_item when
+ * cascading a catalog food edit. Returns { compatible: false } for incompatible
+ * unit combinations to avoid x100 / /100 corruption.
+ */
+export function computeFoodCascadeMacros(
+  food: Pick<Food, 'ref_basis' | MacroKey>,
+  itemQuantity: number,
+  itemUnit: string,
+): { compatible: true; macros: Macros } | { compatible: false } {
+  const safeQty = Number.isFinite(itemQuantity) && itemQuantity >= 0 ? itemQuantity : 0;
+  const refMacros = extractMacros(food);
+
+  if (food.ref_basis === 'per_100' && (itemUnit === 'g' || itemUnit === 'ml')) {
+    return {
+      compatible: true,
+      macros: scaleMacros(refMacros, safeQty / 100),
+    };
+  }
+  if (food.ref_basis === 'per_unit' && itemUnit === 'unité') {
+    return {
+      compatible: true,
+      macros: scaleMacros(refMacros, safeQty),
+    };
+  }
+  return { compatible: false };
+}
+
+/**
+ * Normalizes a past meal_item (or history row) into a pre-filled manual form draft.
+ * Includes a strict divide-by-zero guardrail when quantity <= 0.
+ */
+export function normalizePastItemToManualDraft(
+  item: {
+    name: string;
+    food_type: FoodType;
+    quantity: number;
+    unit: string;
+    is_exact: boolean;
+  } & Macros,
+): NormalizedManualDraft {
+  const rawMacros = extractMacros(item);
+  const safeUnit: 'g' | 'ml' | 'unité' =
+    item.unit === 'g' || item.unit === 'ml' ? item.unit : 'unité';
+  const qty = Number(item.quantity);
+
+  if (!Number.isFinite(qty) || qty <= 0) {
+    return {
+      name: item.name,
+      food_type: item.food_type,
+      quantity: 1,
+      unit: safeUnit,
+      ref_basis: 'per_unit',
+      is_exact: item.is_exact,
+      macros: rawMacros,
+    };
+  }
+
+  if (item.unit === 'g' || item.unit === 'ml') {
+    return {
+      name: item.name,
+      food_type: item.food_type,
+      quantity: qty,
+      unit: item.unit,
+      ref_basis: 'per_100',
+      is_exact: item.is_exact,
+      macros: scaleMacros(rawMacros, 100 / qty),
+    };
+  }
+
+  return {
+    name: item.name,
+    food_type: item.food_type,
+    quantity: qty,
+    unit: 'unité',
+    ref_basis: 'per_unit',
+    is_exact: item.is_exact,
+    macros: scaleMacros(rawMacros, 1 / qty),
+  };
+}
+
+/**
+ * Updates a draft item's name, quantity, unit, exactness, and 8 macros,
+ * resetting baseQuantity & baseMacros so subsequent quick quantity edits
+ * scale accurately without loss.
+ */
+export function applyManualMacroEdit<
+  T extends {
+    name: string;
+    quantity: number;
+    unit: string;
+    is_exact: boolean;
+    baseQuantity: number;
+    baseMacros: Macros;
+  } & Macros,
+>(
+  item: T,
+  edited: {
+    name: string;
+    quantity: number;
+    unit: T['unit'];
+    is_exact: boolean;
+  } & Macros,
+): T {
+  const safeQty = Number.isFinite(edited.quantity) && edited.quantity >= 0 ? edited.quantity : 0;
+  const macros = extractMacros(edited);
+  return {
+    ...item,
+    name: edited.name.trim() || item.name,
+    quantity: safeQty,
+    unit: edited.unit,
+    is_exact: edited.is_exact,
+    ...macros,
+    baseQuantity: safeQty > 0 ? safeQty : 1,
+    baseMacros: safeQty > 0 ? macros : { ...ZERO_MACROS },
+  };
 }

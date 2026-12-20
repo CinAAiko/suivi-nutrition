@@ -2,10 +2,16 @@
 
 import { useEffect, useState } from 'react';
 import { Trash2, X } from 'lucide-react';
-import type { Food, FoodType, MacroKey, RefBasis } from '@/types';
+import type {
+  Food,
+  FoodType,
+  FoodUpdateOptions,
+  MacroKey,
+  RefBasis,
+} from '@/types';
 import { FOOD_CATEGORIES } from '@/lib/constants';
 import { parseDecimalInput } from '@/lib/nutrition';
-import type { FoodInput } from '@/lib/dataStore';
+import { getFoodLinkedCounts, type FoodInput } from '@/lib/dataStore';
 import type { ParsedAiFoodData } from '@/lib/aiJson';
 import {
   EMPTY_MACRO_STRINGS,
@@ -17,12 +23,17 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 interface FoodFormModalProps {
   open: boolean;
   mode: 'create' | 'edit';
+  profileId: string;
   initialFood?: Food | null;
   initialAiData?: ParsedAiFoodData | null;
   duplicateNameSuffix?: boolean;
   onClose: () => void;
   onCreate: (input: FoodInput) => Promise<void>;
-  onUpdate?: (id: string, patch: FoodInput) => Promise<void>;
+  onUpdate?: (
+    id: string,
+    patch: FoodInput,
+    options?: FoodUpdateOptions,
+  ) => Promise<void>;
   onDelete?: (id: string) => Promise<void>;
   onNotify: (message: string, tone?: 'success' | 'error') => void;
 }
@@ -30,6 +41,7 @@ interface FoodFormModalProps {
 export function FoodFormModal({
   open,
   mode,
+  profileId,
   initialFood = null,
   initialAiData = null,
   duplicateNameSuffix = false,
@@ -49,9 +61,19 @@ export function FoodFormModal({
   const [saving, setSaving] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
+  // Optional cascade checkboxes (ALWAYS unchecked by default)
+  const [linkedMealCount, setLinkedMealCount] = useState(0);
+  const [linkedRecipeCount, setLinkedRecipeCount] = useState(0);
+  const [cascadeMeals, setCascadeMeals] = useState(false);
+  const [cascadeRecipes, setCascadeRecipes] = useState(false);
+
   useEffect(() => {
     if (!open) return;
     setConfirmDeleteOpen(false);
+    setCascadeMeals(false);
+    setCascadeRecipes(false);
+    setLinkedMealCount(0);
+    setLinkedRecipeCount(0);
 
     if (initialAiData) {
       setName(initialAiData.name ?? '');
@@ -99,6 +121,24 @@ export function FoodFormModal({
     setCategories([]);
     setMacros({ ...EMPTY_MACRO_STRINGS });
   }, [open, mode, initialFood, initialAiData, duplicateNameSuffix]);
+
+  // Load linked counts strictly scoped to active profile (meal_items) & shared (recipe_items)
+  useEffect(() => {
+    if (!open || mode !== 'edit' || !initialFood) return;
+    let active = true;
+    getFoodLinkedCounts(initialFood.id, profileId)
+      .then((counts) => {
+        if (!active) return;
+        setLinkedMealCount(counts.mealItemsCount);
+        setLinkedRecipeCount(counts.recipeItemsCount);
+      })
+      .catch(() => {
+        // Silent fail — leave checkboxes hidden
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, mode, initialFood, profileId]);
 
   if (!open) return null;
 
@@ -153,7 +193,11 @@ export function FoodFormModal({
     setSaving(true);
     try {
       if (mode === 'edit' && initialFood && onUpdate) {
-        await onUpdate(initialFood.id, payload);
+        await onUpdate(initialFood.id, payload, {
+          profileId,
+          updateProfileMealItems: cascadeMeals,
+          updateRecipeItems: cascadeRecipes,
+        });
       } else {
         await onCreate(payload);
       }
@@ -214,7 +258,7 @@ export function FoodFormModal({
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Nom de l'aliment"
-            className="w-full rounded-2xl border border-[#27272a] bg-[#121216] px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-[#10b981]"
+            className="w-full rounded-2xl border border-[#27272a] bg-[#121216] px-3.5 py-2.5 text-base text-white placeholder-zinc-500 outline-none focus:border-[#10b981]"
           />
 
           <div className="grid grid-cols-2 gap-2">
@@ -299,10 +343,45 @@ export function FoodFormModal({
           />
 
           {mode === 'edit' && (
-            <p className="text-[11px] text-zinc-500">
-              Les repas et recettes déjà enregistrés conservent leurs valeurs
-              figées et ne sont pas modifiés rétroactivement.
-            </p>
+            <div className="space-y-2">
+              <p className="text-[11px] text-zinc-500">
+                Par défaut, modifier le catalogue ne touche jamais aux repas,
+                recettes ni au brouillon en cours.
+              </p>
+
+              {(linkedMealCount > 0 || linkedRecipeCount > 0) && (
+                <div className="space-y-2 rounded-2xl border border-[#27272a] bg-zinc-950/60 p-3">
+                  {linkedMealCount > 0 && (
+                    <label className="flex cursor-pointer items-start gap-2 text-xs text-zinc-200">
+                      <input
+                        type="checkbox"
+                        checked={cascadeMeals}
+                        onChange={(e) => setCascadeMeals(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 accent-[#10b981]"
+                      />
+                      <span>
+                        Mettre à jour aussi mes entrées passées liées (
+                        {linkedMealCount})
+                      </span>
+                    </label>
+                  )}
+                  {linkedRecipeCount > 0 && (
+                    <label className="flex cursor-pointer items-start gap-2 text-xs text-zinc-200">
+                      <input
+                        type="checkbox"
+                        checked={cascadeRecipes}
+                        onChange={(e) => setCascadeRecipes(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 accent-[#10b981]"
+                      />
+                      <span>
+                        Mettre à jour aussi les recettes partagées liées (
+                        {linkedRecipeCount})
+                      </span>
+                    </label>
+                  )}
+                </div>
+              )}
+            </div>
           )}
 
           {mode === 'edit' && initialFood && onDelete && (

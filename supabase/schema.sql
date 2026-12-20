@@ -157,6 +157,9 @@ CREATE INDEX IF NOT EXISTS idx_weight_logs_profile_local_date
 
 -- RPC 1 : Totaux caloriques journaliers pour la Quête (anti-surcharge)
 -- Un repas vide (sans aucun meal_items) n'est jamais compté comme un repas valide.
+-- Retourne également has_estimation (true si au moins un repas/aliment du jour est estimé).
+DROP FUNCTION IF EXISTS public.get_daily_calories(UUID, DATE, DATE);
+
 CREATE OR REPLACE FUNCTION public.get_daily_calories(
   p_profile_id UUID,
   p_start_date DATE,
@@ -165,7 +168,8 @@ CREATE OR REPLACE FUNCTION public.get_daily_calories(
 RETURNS TABLE (
   local_date DATE,
   total_calories NUMERIC,
-  meal_count INT
+  meal_count INT,
+  has_estimation BOOLEAN
 )
 LANGUAGE sql
 STABLE
@@ -173,7 +177,8 @@ AS $$
   SELECT
     m.local_date,
     COALESCE(SUM(mi.calories), 0)::NUMERIC AS total_calories,
-    COUNT(DISTINCT m.id)::INT AS meal_count
+    COUNT(DISTINCT m.id)::INT AS meal_count,
+    BOOL_OR((NOT m.is_exact) OR (NOT mi.is_exact)) AS has_estimation
   FROM public.meals m
   INNER JOIN public.meal_items mi ON mi.meal_id = m.id
   WHERE m.profile_id = p_profile_id
@@ -184,7 +189,8 @@ AS $$
   ORDER BY m.local_date ASC;
 $$;
 
--- RPC 2 : Recherche rapide dans les entrées passées (sélecteur Historique)
+-- RPC 2 : Recherche rapide dans les entrées passées (sélecteur Historique, strictement par profil)
+-- Déduplique par (LOWER(TRIM(name)), unit, ROUND(calories, 1), ROUND(protein, 1)) en gardant la date la plus récente.
 CREATE OR REPLACE FUNCTION public.search_past_meal_items(
   p_profile_id UUID,
   p_query TEXT DEFAULT '',
@@ -215,35 +221,51 @@ RETURNS TABLE (
 LANGUAGE sql
 STABLE
 AS $$
-  SELECT
-    mi.id,
-    mi.meal_id,
-    m.title AS meal_title,
-    m.local_date,
-    m.consumed_at,
-    mi.food_id,
-    mi.recipe_id,
-    mi.name,
-    mi.food_type,
-    mi.quantity,
-    mi.unit,
-    mi.is_exact,
-    mi.protein,
-    mi.calories,
-    mi.carbs,
-    mi.sugars,
-    mi.fat,
-    mi.saturated_fat,
-    mi.fiber,
-    mi.salt
-  FROM public.meal_items mi
-  INNER JOIN public.meals m ON m.id = mi.meal_id
-  WHERE m.profile_id = p_profile_id
-    AND (
-      COALESCE(TRIM(p_query), '') = ''
-      OR mi.name ILIKE '%' || TRIM(p_query) || '%'
+  WITH deduped AS (
+    SELECT DISTINCT ON (
+      LOWER(TRIM(mi.name)),
+      mi.unit,
+      ROUND(mi.calories::numeric, 1),
+      ROUND(mi.protein::numeric, 1)
     )
-  ORDER BY m.consumed_at DESC, mi.id DESC
+      mi.id,
+      mi.meal_id,
+      m.title AS meal_title,
+      m.local_date,
+      m.consumed_at,
+      mi.food_id,
+      mi.recipe_id,
+      mi.name,
+      mi.food_type,
+      mi.quantity,
+      mi.unit,
+      mi.is_exact,
+      mi.protein,
+      mi.calories,
+      mi.carbs,
+      mi.sugars,
+      mi.fat,
+      mi.saturated_fat,
+      mi.fiber,
+      mi.salt
+    FROM public.meal_items mi
+    INNER JOIN public.meals m ON m.id = mi.meal_id
+    WHERE m.profile_id = p_profile_id
+      AND (
+        COALESCE(TRIM(p_query), '') = ''
+        OR mi.name ILIKE '%' || TRIM(p_query) || '%'
+      )
+    ORDER BY
+      LOWER(TRIM(mi.name)),
+      mi.unit,
+      ROUND(mi.calories::numeric, 1),
+      ROUND(mi.protein::numeric, 1),
+      m.consumed_at DESC,
+      mi.id DESC
+  )
+  SELECT *
+  FROM deduped
+  ORDER BY consumed_at DESC, id DESC
   LIMIT LEAST(GREATEST(COALESCE(p_limit, 50), 1), 100);
 $$;
 
