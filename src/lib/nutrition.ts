@@ -1,0 +1,350 @@
+import type {
+  DraftMealItem,
+  Food,
+  FoodSortOption,
+  ItemUnit,
+  MacroKey,
+  Macros,
+  MealItem,
+  RecipeWithItems,
+  RefBasis,
+} from '@/types';
+
+export const ZERO_MACROS: Macros = {
+  protein: 0,
+  calories: 0,
+  carbs: 0,
+  sugars: 0,
+  fat: 0,
+  saturated_fat: 0,
+  fiber: 0,
+  salt: 0,
+};
+
+const MACRO_KEYS: readonly MacroKey[] = [
+  'protein',
+  'calories',
+  'carbs',
+  'sugars',
+  'fat',
+  'saturated_fat',
+  'fiber',
+  'salt',
+];
+
+export function generateClientId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `id_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function roundMacro(value: number, decimals = 1): number {
+  if (!Number.isFinite(value)) return 0;
+  const factor = 10 ** decimals;
+  return Math.round(value * factor) / factor;
+}
+
+export function roundSalt(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(value * 100) / 100;
+}
+
+/**
+ * Parses numeric input accepting both French comma ',' and dot '.'.
+ */
+export function parseDecimalInput(raw: string): number {
+  if (!raw) return 0;
+  const normalized = raw.replace(/\s+/g, '').replace(',', '.');
+  const parsed = Number.parseFloat(normalized);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+}
+
+export function formatNumber(value: number, maxDecimals = 1): string {
+  if (!Number.isFinite(value)) return '0';
+  return new Intl.NumberFormat('fr-FR', {
+    maximumFractionDigits: maxDecimals,
+    minimumFractionDigits: 0,
+  }).format(value);
+}
+
+export function extractMacros(source: Partial<Macros>): Macros {
+  return {
+    protein: Number(source.protein) || 0,
+    calories: Number(source.calories) || 0,
+    carbs: Number(source.carbs) || 0,
+    sugars: Number(source.sugars) || 0,
+    fat: Number(source.fat) || 0,
+    saturated_fat: Number(source.saturated_fat) || 0,
+    fiber: Number(source.fiber) || 0,
+    salt: Number(source.salt) || 0,
+  };
+}
+
+export function sumMacros(items: ReadonlyArray<Partial<Macros>>): Macros {
+  const total: Macros = { ...ZERO_MACROS };
+  for (const item of items) {
+    for (const key of MACRO_KEYS) {
+      total[key] += Number(item[key]) || 0;
+    }
+  }
+  return {
+    protein: roundMacro(total.protein),
+    calories: roundMacro(total.calories, 0),
+    carbs: roundMacro(total.carbs),
+    sugars: roundMacro(total.sugars),
+    fat: roundMacro(total.fat),
+    saturated_fat: roundMacro(total.saturated_fat),
+    fiber: roundMacro(total.fiber),
+    salt: roundSalt(total.salt),
+  };
+}
+
+export function scaleMacros(macros: Macros, factor: number): Macros {
+  const safeFactor = Number.isFinite(factor) && factor >= 0 ? factor : 0;
+  return {
+    protein: roundMacro(macros.protein * safeFactor),
+    calories: roundMacro(macros.calories * safeFactor, 0),
+    carbs: roundMacro(macros.carbs * safeFactor),
+    sugars: roundMacro(macros.sugars * safeFactor),
+    fat: roundMacro(macros.fat * safeFactor),
+    saturated_fat: roundMacro(macros.saturated_fat * safeFactor),
+    fiber: roundMacro(macros.fiber * safeFactor),
+    salt: roundSalt(macros.salt * safeFactor),
+  };
+}
+
+export function calculateProRataMacros(
+  refMacros: Macros,
+  refBasis: RefBasis,
+  quantity: number,
+): Macros {
+  const safeQty = Number.isFinite(quantity) && quantity >= 0 ? quantity : 0;
+  const factor = refBasis === 'per_100' ? safeQty / 100 : safeQty;
+  return scaleMacros(refMacros, factor);
+}
+
+/**
+ * Safely rescales an item's macros using its stored baseQuantity & baseMacros.
+ * Even if the user temporarily sets quantity to 0, restoring a positive value
+ * recalculates accurate macros without divide-by-zero loss.
+ */
+export function rescaleItemMacros(
+  baseQuantity: number,
+  baseMacros: Macros,
+  newQuantity: number,
+): Macros {
+  const safeQty = Number.isFinite(newQuantity) && newQuantity >= 0 ? newQuantity : 0;
+  if (!Number.isFinite(baseQuantity) || baseQuantity <= 0) {
+    return { ...ZERO_MACROS };
+  }
+  return scaleMacros(baseMacros, safeQty / baseQuantity);
+}
+
+export interface RecipeStats {
+  totalMacros: Macros;
+  perServingMacros: Macros;
+  per100Macros: Macros | null;
+  isExact: boolean;
+  estimatedCount: number;
+  totalIngredientsWeight: number;
+}
+
+export function computeRecipeStats(recipe: RecipeWithItems): RecipeStats {
+  const totalMacros = sumMacros(recipe.items);
+  const servings = recipe.servings > 0 ? recipe.servings : 1;
+  const perServingMacros = scaleMacros(totalMacros, 1 / servings);
+
+  const per100Macros =
+    recipe.total_weight_g && recipe.total_weight_g > 0
+      ? scaleMacros(totalMacros, 100 / recipe.total_weight_g)
+      : null;
+
+  const estimatedCount = recipe.items.filter((item) => !item.is_exact).length;
+  const isExact = recipe.items.length > 0 ? estimatedCount === 0 : true;
+
+  const totalIngredientsWeight = roundMacro(
+    recipe.items.reduce((acc, item) => {
+      if (item.unit === 'g' || item.unit === 'ml') {
+        return acc + (Number(item.quantity) || 0);
+      }
+      return acc;
+    }, 0),
+    0,
+  );
+
+  return {
+    totalMacros,
+    perServingMacros,
+    per100Macros,
+    isExact,
+    estimatedCount,
+    totalIngredientsWeight,
+  };
+}
+
+export function buildDraftMealItemFromFood(
+  food: Food,
+  quantity: number,
+  isExact: boolean,
+): DraftMealItem {
+  const unit: ItemUnit =
+    food.ref_basis === 'per_unit'
+      ? 'unité'
+      : food.food_type === 'drink'
+        ? 'ml'
+        : 'g';
+  const refMacros = extractMacros(food);
+  const scaled = calculateProRataMacros(refMacros, food.ref_basis, quantity);
+  const baseQuantity = food.ref_basis === 'per_100' ? 100 : 1;
+
+  return {
+    clientId: generateClientId(),
+    food_id: food.id,
+    recipe_id: null,
+    name: food.name,
+    food_type: food.food_type,
+    quantity,
+    unit,
+    is_exact: isExact,
+    ...scaled,
+    baseQuantity,
+    baseMacros: refMacros,
+  };
+}
+
+export function buildDraftMealItemFromMealItem(item: MealItem): DraftMealItem {
+  const macros = extractMacros(item);
+  return {
+    clientId: generateClientId(),
+    food_id: item.food_id,
+    recipe_id: item.recipe_id,
+    name: item.name,
+    food_type: item.food_type,
+    quantity: item.quantity,
+    unit: item.unit,
+    is_exact: item.is_exact,
+    ...macros,
+    baseQuantity: item.quantity > 0 ? item.quantity : 1,
+    baseMacros: item.quantity > 0 ? macros : { ...ZERO_MACROS },
+  };
+}
+
+function normalizeUnitForMealItem(unit: string, foodType: 'solid' | 'drink'): ItemUnit {
+  if (unit === 'g' || unit === 'ml' || unit === 'unité' || unit === 'portion') {
+    return unit;
+  }
+  return foodType === 'drink' ? 'ml' : 'g';
+}
+
+export function buildMealItemsFromRecipe(
+  recipe: RecipeWithItems,
+  quantity: number,
+  unit: 'portion' | 'g' | 'ml',
+  decompose: boolean,
+): DraftMealItem[] {
+  const stats = computeRecipeStats(recipe);
+  const safeQty = Number.isFinite(quantity) && quantity >= 0 ? quantity : 0;
+
+  let factor = 0;
+  let baseQty = 1;
+  let baseMacros: Macros = stats.perServingMacros;
+
+  if (unit === 'portion') {
+    const servings = recipe.servings > 0 ? recipe.servings : 1;
+    factor = safeQty / servings;
+    baseQty = servings;
+    baseMacros = stats.totalMacros;
+  } else if (recipe.total_weight_g && recipe.total_weight_g > 0) {
+    factor = safeQty / recipe.total_weight_g;
+    baseQty = recipe.total_weight_g;
+    baseMacros = stats.totalMacros;
+  }
+
+  if (!decompose) {
+    const scaled = scaleMacros(stats.totalMacros, factor);
+    return [
+      {
+        clientId: generateClientId(),
+        food_id: null,
+        recipe_id: recipe.id,
+        name: recipe.name,
+        food_type: recipe.is_liquid ? 'drink' : 'solid',
+        quantity: roundMacro(safeQty, 2),
+        unit,
+        is_exact: stats.isExact,
+        ...scaled,
+        baseQuantity: baseQty,
+        baseMacros,
+      },
+    ];
+  }
+
+  return recipe.items.map((item) => {
+    const itemMacros = extractMacros(item);
+    const scaledMacros = scaleMacros(itemMacros, factor);
+    const scaledQty = roundMacro(item.quantity * factor, 2);
+    const normalizedUnit = normalizeUnitForMealItem(item.unit, item.food_type);
+
+    return {
+      clientId: generateClientId(),
+      food_id: item.food_id,
+      recipe_id: recipe.id,
+      name: item.name,
+      food_type: item.food_type,
+      quantity: scaledQty,
+      unit: normalizedUnit,
+      is_exact: item.is_exact,
+      ...scaledMacros,
+      baseQuantity: item.quantity > 0 ? item.quantity : 1,
+      baseMacros: item.quantity > 0 ? itemMacros : { ...ZERO_MACROS },
+    };
+  });
+}
+
+export function deriveMealTitle(items: ReadonlyArray<{ name: string }>, explicitTitle?: string | null): string {
+  const trimmed = explicitTitle?.trim();
+  if (trimmed) return trimmed;
+  if (items.length === 0) return 'Repas';
+  if (items.length === 1) return items[0].name;
+  return `${items[0].name} + ${items.length - 1} autre${items.length > 2 ? 's' : ''}`;
+}
+
+export interface FilterAndSortFoodsOptions {
+  query: string;
+  category: string;
+  foodType: 'all' | 'solid' | 'drink';
+  sort: FoodSortOption;
+}
+
+export function filterAndSortFoods(
+  foods: ReadonlyArray<Food>,
+  { query, category, foodType, sort }: FilterAndSortFoodsOptions,
+): Food[] {
+  const q = query.trim().toLowerCase();
+  const filtered = foods.filter((food) => {
+    const matchesQuery = !q || food.name.toLowerCase().includes(q);
+    const matchesCategory =
+      category === 'Tous' || food.categories.includes(category);
+    const matchesType = foodType === 'all' || food.food_type === foodType;
+    return matchesQuery && matchesCategory && matchesType;
+  });
+
+  const sorted = [...filtered];
+  sorted.sort((a, b) => {
+    switch (sort) {
+      case 'recent':
+        return b.created_at.localeCompare(a.created_at);
+      case 'kcal_asc':
+        return a.calories - b.calories;
+      case 'kcal_desc':
+        return b.calories - a.calories;
+      case 'protein_desc':
+        return b.protein - a.protein;
+      case 'az':
+      default:
+        return a.name.localeCompare(b.name, 'fr');
+    }
+  });
+  return sorted;
+}
