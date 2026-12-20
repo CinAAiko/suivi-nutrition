@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, Flame, User, Utensils } from 'lucide-react';
+import { AlertTriangle, ChevronLeft, Flame, RefreshCw, User, Utensils } from 'lucide-react';
 import type {
   ActiveModule,
   DailyCalorieRow,
@@ -50,6 +50,22 @@ import {
 } from '@/lib/dataStore';
 import { extractMacros, generateClientId } from '@/lib/nutrition';
 import { computeQuestState } from '@/lib/quest';
+import { supabaseConfigError } from '@/lib/supabase';
+
+function formatReadableError(err: unknown): string {
+  if (!err) return 'Erreur inconnue.';
+  if (err instanceof Error) return err.message;
+  if (typeof err === 'object') {
+    const e = err as Record<string, unknown>;
+    const parts: string[] = [];
+    if (typeof e.code === 'string' && e.code) parts.push(`[${e.code}]`);
+    if (typeof e.message === 'string' && e.message) parts.push(e.message);
+    if (typeof e.details === 'string' && e.details) parts.push(`(${e.details})`);
+    if (typeof e.hint === 'string' && e.hint) parts.push(`— ${e.hint}`);
+    if (parts.length > 0) return parts.join(' ');
+  }
+  return String(err);
+}
 import { NavigationDrawer } from './NavigationDrawer';
 import { BottomNav } from './BottomNav';
 import { ToastBanner, type ToastState } from './ToastBanner';
@@ -69,6 +85,7 @@ export function AppShell() {
   const [questTab, setQuestTab] = useState<QuestTab>('quest');
 
   const [loading, setLoading] = useState(true);
+  const [initError, setInitError] = useState<string | null>(null);
   const [refreshingQuest, setRefreshingQuest] = useState(false);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [activeProfileId, setActiveProfileId] = useState<string>('');
@@ -111,38 +128,50 @@ export function AppShell() {
   );
 
   // Initial load: profiles + shared foods/recipes
-  useEffect(() => {
-    let active = true;
-    async function init() {
-      try {
-        const [loadedProfiles, loadedFoods, loadedRecipes] = await Promise.all([
-          getProfiles(),
-          getFoods(),
-          getRecipes(),
-        ]);
-        if (!active) return;
-        setProfiles(loadedProfiles);
-        setFoods(loadedFoods);
-        setRecipes(loadedRecipes);
-
-        const storedId =
-          typeof window !== 'undefined' &&
-          typeof window.localStorage?.getItem === 'function'
-            ? window.localStorage.getItem(STORAGE_KEYS.activeProfileId)
-            : null;
-        const matched = loadedProfiles.find((p) => p.id === storedId);
-        setActiveProfileId(matched?.id ?? loadedProfiles[0]?.id ?? '');
-      } catch {
-        if (active) notify('Erreur de chargement des données.', 'error');
-      } finally {
-        if (active) setLoading(false);
-      }
+  const runInit = useCallback(async () => {
+    setLoading(true);
+    setInitError(null);
+    if (supabaseConfigError) {
+      console.error('[Suivi] Config error:', supabaseConfigError);
+      setInitError(supabaseConfigError);
+      setLoading(false);
+      return;
     }
-    init();
-    return () => {
-      active = false;
-    };
-  }, [notify]);
+    try {
+      const [loadedProfiles, loadedFoods, loadedRecipes] = await Promise.all([
+        getProfiles(),
+        getFoods(),
+        getRecipes(),
+      ]);
+      if (loadedProfiles.length === 0) {
+        const msg =
+          'La table profiles est vide. Exécutez supabase/schema.sql dans le SQL Editor de Supabase pour créer les 2 profils famille.';
+        console.error('[Suivi] Init error:', msg);
+        setInitError(msg);
+        return;
+      }
+      setProfiles(loadedProfiles);
+      setFoods(loadedFoods);
+      setRecipes(loadedRecipes);
+
+      const storedId =
+        typeof window !== 'undefined' &&
+        typeof window.localStorage?.getItem === 'function'
+          ? window.localStorage.getItem(STORAGE_KEYS.activeProfileId)
+          : null;
+      const matched = loadedProfiles.find((p) => p.id === storedId);
+      setActiveProfileId(matched?.id ?? loadedProfiles[0]?.id ?? '');
+    } catch (err) {
+      console.error('[Suivi] Init error:', err);
+      setInitError(formatReadableError(err));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void runInit();
+  }, [runInit]);
 
   const activeProfile = useMemo(
     () => profiles.find((p) => p.id === activeProfileId) ?? profiles[0] ?? null,
@@ -175,8 +204,12 @@ export function AppShell() {
   // Load profile-scoped data whenever activeProfile changes
   useEffect(() => {
     if (!activeProfile) return;
-    loadProfileData(activeProfile).catch(() => {
-      notify('Erreur de chargement du profil.', 'error');
+    loadProfileData(activeProfile).catch((err) => {
+      console.error('[Suivi] Profile load error:', err);
+      notify(
+        `Erreur de chargement du profil : ${formatReadableError(err)}`,
+        'error',
+      );
     });
   }, [activeProfile, loadProfileData, notify]);
 
@@ -464,6 +497,59 @@ export function AppShell() {
     setNutritionTab('composer');
     notify('Éléments chargés dans Repas & Aliments.', 'success');
   };
+
+  if (initError) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#09090b] p-5 text-zinc-100">
+        <div className="w-full max-w-md space-y-4 rounded-3xl border border-red-500/40 bg-[#121216] p-5 shadow-2xl">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-red-500/15 text-red-400">
+              <AlertTriangle className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-sm font-bold text-white">
+                Erreur de connexion Supabase
+              </h1>
+              <p className="text-[11px] text-zinc-400">
+                L&apos;application n&apos;a pas pu charger vos données.
+              </p>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-[#27272a] bg-zinc-950 p-3 font-mono text-[11px] leading-relaxed text-red-300 break-words">
+            {initError}
+          </div>
+
+          <ul className="space-y-1.5 text-[11px] leading-relaxed text-zinc-400">
+            <li>
+              • Vérifiez que <code className="text-zinc-200">NEXT_PUBLIC_SUPABASE_ANON_KEY</code>{' '}
+              est bien la clé publique (<code className="text-zinc-200">sb_publishable_...</code>{' '}
+              ou <code className="text-zinc-200">anon</code> legacy), et non une clé secrète (
+              <code className="text-zinc-200">sb_secret_...</code>).
+            </li>
+            <li>
+              • Exécutez <code className="text-zinc-200">supabase/schema.sql</code> dans le SQL
+              Editor de Supabase (ou <code className="text-zinc-200">supabase/migrations/20261220_update_rpcs.sql</code>{' '}
+              si les tables existent déjà).
+            </li>
+            <li>
+              • Après toute modification de <code className="text-zinc-200">.env.local</code>,
+              redémarrez <code className="text-zinc-200">npm run dev</code>.
+            </li>
+          </ul>
+
+          <button
+            type="button"
+            onClick={() => void runInit()}
+            className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#10b981] py-2.5 text-xs font-bold text-black transition active:scale-[0.99]"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Réessayer
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (loading || !activeProfile) {
     return (
