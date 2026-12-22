@@ -80,6 +80,8 @@ interface MealComposerTabProps {
   onClearPreselectedRecipe: () => void;
   prefilledManualDraft: NormalizedManualDraft | null;
   onClearPrefilledManualDraft: () => void;
+  preselectedDate?: string | null;
+  onClearPreselectedDate?: () => void;
   onCreateFood: (input: FoodInput) => Promise<Food>;
   onUpdateFood: (
     id: string,
@@ -108,6 +110,8 @@ export function MealComposerTab({
   onClearPreselectedRecipe,
   prefilledManualDraft,
   onClearPrefilledManualDraft,
+  preselectedDate,
+  onClearPreselectedDate,
   onCreateFood,
   onUpdateFood,
   onDeleteFood,
@@ -175,6 +179,13 @@ export function MealComposerTab({
     });
     setSourceMode('manual');
   };
+
+  // Handle preselected date coming from DailySummaryTab
+  useEffect(() => {
+    if (!preselectedDate) return;
+    setLocalDate(preselectedDate);
+    onClearPreselectedDate?.();
+  }, [preselectedDate, onClearPreselectedDate]);
 
   // Handle "Copier en libre" coming from MealHistoryTab
   useEffect(() => {

@@ -11,6 +11,14 @@ export interface Macros {
 
 export type MacroKey = keyof Macros;
 
+export interface MacroTargetOverride {
+  isAuto: boolean;
+  min: number | null; // null = pas de limite basse
+  max: number | null; // null = pas de limite haute
+}
+
+export type MacroTargetsConfig = Partial<Record<MacroKey, MacroTargetOverride>>;
+
 export type FoodType = 'solid' | 'drink';
 export type RefBasis = 'per_100' | 'per_unit';
 export type ItemUnit = 'g' | 'ml' | 'unité' | 'portion';
@@ -32,6 +40,7 @@ export interface Profile {
   start_weight_kg: number | null;
   target_weight_kg: number | null;
   start_date: string;
+  macro_targets?: MacroTargetsConfig;
   created_at: string;
 }
 
@@ -121,6 +130,12 @@ export interface DailyCalorieRow {
   has_estimation?: boolean;
 }
 
+export interface DailyMacroRow extends Macros {
+  local_date: string;
+  meal_count: number;
+  has_estimation: boolean;
+}
+
 export interface PastMealItemRow extends Macros {
   id: string;
   meal_id: string;
@@ -170,9 +185,12 @@ export interface DraftRecipeItem extends Macros {
   baseMacros: Macros;
 }
 
-export type ActiveModule = 'nutrition' | 'quest';
-export type NutritionTab = 'composer' | 'foods' | 'recipes' | 'history';
+export type ActiveModule = 'nutrition' | 'quest' | 'trends';
+export type NutritionTab = 'composer' | 'summary' | 'foods' | 'recipes' | 'history';
 export type QuestTab = 'quest' | 'milestones' | 'history' | 'settings';
+export type TrendsTab = 'deficit' | 'macros';
+export type TrendsScale = 'S' | 'M' | '6M' | 'A';
+export type DeficitDisplayMode = 'total' | 'avg';
 export type FoodSortOption =
   | 'az'
   | 'recent'

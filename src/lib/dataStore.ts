@@ -1,12 +1,16 @@
 import type {
   BackupPayload,
   DailyCalorieRow,
+  DailyMacroRow,
   Food,
   FoodCascadeResult,
   FoodType,
   FoodUpdateOptions,
   ItemUnit,
+  MacroKey,
   Macros,
+  MacroTargetOverride,
+  MacroTargetsConfig,
   Meal,
   MealItem,
   MealWithItems,
@@ -27,6 +31,7 @@ import {
   extractMacros,
   generateClientId,
   roundMacro,
+  roundSalt,
 } from './nutrition';
 import { getSupabaseClient, isSupabaseConfigured } from './supabase';
 
@@ -109,6 +114,7 @@ function createInitialLocalDb(): LocalDatabase {
         start_weight_kg: null,
         target_weight_kg: null,
         start_date: today,
+        macro_targets: {},
         created_at: now,
       },
       {
@@ -122,6 +128,7 @@ function createInitialLocalDb(): LocalDatabase {
         start_weight_kg: null,
         target_weight_kg: null,
         start_date: today,
+        macro_targets: {},
         created_at: now,
       },
     ],
@@ -159,7 +166,9 @@ function readLocalDb(): LocalDatabase {
     return {
       profiles:
         Array.isArray(parsed.profiles) && parsed.profiles.length > 0
-          ? parsed.profiles
+          ? parsed.profiles.map((p) =>
+              normalizeProfile(p as unknown as Record<string, unknown>),
+            )
           : initial.profiles,
       foods: Array.isArray(parsed.foods) ? parsed.foods : [],
       recipes: Array.isArray(parsed.recipes) ? parsed.recipes : [],
@@ -183,6 +192,43 @@ function writeLocalDb(db: LocalDatabase): void {
   window.localStorage.setItem(STORAGE_KEYS.localDb, JSON.stringify(db));
 }
 
+const VALID_MACRO_KEYS: ReadonlySet<MacroKey> = new Set<MacroKey>([
+  'calories',
+  'protein',
+  'carbs',
+  'sugars',
+  'fat',
+  'saturated_fat',
+  'fiber',
+  'salt',
+]);
+
+function normalizeMacroBound(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const num = Number(value);
+  return Number.isFinite(num) && num >= 0 ? num : null;
+}
+
+export function normalizeMacroTargets(raw: unknown): MacroTargetsConfig {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return {};
+  }
+  const source = raw as Record<string, unknown>;
+  const result: MacroTargetsConfig = {};
+  for (const key of VALID_MACRO_KEYS) {
+    const entry = source[key];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const obj = entry as Record<string, unknown>;
+    const normalized: MacroTargetOverride = {
+      isAuto: obj.isAuto !== false,
+      min: normalizeMacroBound(obj.min),
+      max: normalizeMacroBound(obj.max),
+    };
+    result[key] = normalized;
+  }
+  return result;
+}
+
 function normalizeProfile(row: Record<string, unknown>): Profile {
   return {
     id: String(row.id),
@@ -204,6 +250,7 @@ function normalizeProfile(row: Record<string, unknown>): Profile {
         ? Number(row.target_weight_kg)
         : null,
     start_date: row.start_date ? String(row.start_date) : getTodayLocalDate(),
+    macro_targets: normalizeMacroTargets(row.macro_targets),
     created_at: row.created_at ? String(row.created_at) : new Date().toISOString(),
   };
 }
@@ -334,6 +381,14 @@ export async function updateProfile(
     .single();
   if (error) throw error;
   return normalizeProfile(data as Record<string, unknown>);
+}
+
+export async function updateProfileMacroTargets(
+  profileId: string,
+  config: MacroTargetsConfig,
+): Promise<Profile> {
+  const sanitized = normalizeMacroTargets(config);
+  return updateProfile(profileId, { macro_targets: sanitized });
 }
 
 // =============================================================================
@@ -866,6 +921,18 @@ export async function getMealsForDate(
   return (data ?? []).map((row) => normalizeMeal(row as Record<string, unknown>));
 }
 
+/**
+ * Returns non-empty meals (at least 1 meal_item) for a profile on a given local_date,
+ * ordered chronologically by consumed_at ASC.
+ */
+export async function getMealsByDate(
+  profileId: string,
+  localDate: string,
+): Promise<MealWithItems[]> {
+  const meals = await getMealsForDate(profileId, localDate);
+  return meals.filter((meal) => meal.items.length > 0);
+}
+
 export async function createMeal(
   profileId: string,
   meal: MealInput,
@@ -1223,6 +1290,107 @@ export async function getDailyCalories(
   }));
 }
 
+// =============================================================================
+// Trends Data (RPC 3: get_daily_macros with full localStorage parity)
+// =============================================================================
+
+export async function getDailyMacros(
+  profileId: string,
+  startDate: string,
+  endDate: string,
+): Promise<DailyMacroRow[]> {
+  const sb = getSupabaseClient();
+  if (!sb) {
+    const db = readLocalDb();
+    const map = new Map<
+      string,
+      {
+        mealIds: Set<string>;
+        hasEstimation: boolean;
+        macros: Macros;
+      }
+    >();
+    const mealsById = new Map<string, Meal>();
+    for (const m of db.meals) {
+      if (
+        m.profile_id === profileId &&
+        m.local_date >= startDate &&
+        m.local_date <= endDate
+      ) {
+        mealsById.set(m.id, m);
+      }
+    }
+    // Exclude empty meals without any meal_items (matches SQL INNER JOIN + HAVING)
+    for (const it of db.meal_items) {
+      const meal = mealsById.get(it.meal_id);
+      if (!meal) continue;
+      const entry = map.get(meal.local_date) ?? {
+        mealIds: new Set<string>(),
+        hasEstimation: false,
+        macros: {
+          protein: 0,
+          calories: 0,
+          carbs: 0,
+          sugars: 0,
+          fat: 0,
+          saturated_fat: 0,
+          fiber: 0,
+          salt: 0,
+        },
+      };
+      entry.mealIds.add(meal.id);
+      if (!meal.is_exact || !it.is_exact) {
+        entry.hasEstimation = true;
+      }
+      entry.macros.calories += Number(it.calories) || 0;
+      entry.macros.protein += Number(it.protein) || 0;
+      entry.macros.carbs += Number(it.carbs) || 0;
+      entry.macros.sugars += Number(it.sugars) || 0;
+      entry.macros.fat += Number(it.fat) || 0;
+      entry.macros.saturated_fat += Number(it.saturated_fat) || 0;
+      entry.macros.fiber += Number(it.fiber) || 0;
+      entry.macros.salt += Number(it.salt) || 0;
+      map.set(meal.local_date, entry);
+    }
+    return [...map.entries()]
+      .filter(([, v]) => v.mealIds.size > 0)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([local_date, v]) => ({
+        local_date,
+        meal_count: v.mealIds.size,
+        has_estimation: v.hasEstimation,
+        calories: roundMacro(v.macros.calories, 0),
+        protein: roundMacro(v.macros.protein, 1),
+        carbs: roundMacro(v.macros.carbs, 1),
+        sugars: roundMacro(v.macros.sugars, 1),
+        fat: roundMacro(v.macros.fat, 1),
+        saturated_fat: roundMacro(v.macros.saturated_fat, 1),
+        fiber: roundMacro(v.macros.fiber, 1),
+        salt: roundSalt(v.macros.salt),
+      }));
+  }
+
+  const { data, error } = await sb.rpc('get_daily_macros', {
+    p_profile_id: profileId,
+    p_start_date: startDate,
+    p_end_date: endDate,
+  });
+  if (error) throw error;
+  return (data ?? []).map((row: Record<string, unknown>) => ({
+    local_date: String(row.local_date),
+    meal_count: Number(row.meal_count) || 0,
+    has_estimation: Boolean(row.has_estimation),
+    calories: roundMacro(Number(row.calories) || 0, 0),
+    protein: roundMacro(Number(row.protein) || 0, 1),
+    carbs: roundMacro(Number(row.carbs) || 0, 1),
+    sugars: roundMacro(Number(row.sugars) || 0, 1),
+    fat: roundMacro(Number(row.fat) || 0, 1),
+    saturated_fat: roundMacro(Number(row.saturated_fat) || 0, 1),
+    fiber: roundMacro(Number(row.fiber) || 0, 1),
+    salt: roundSalt(Number(row.salt) || 0),
+  }));
+}
+
 export async function getQuestDaySettings(
   profileId: string,
 ): Promise<QuestDaySetting[]> {
@@ -1505,7 +1673,9 @@ export function validateBackupPayload(raw: unknown): BackupPayload {
       typeof obj.exported_at === 'string'
         ? obj.exported_at
         : new Date().toISOString(),
-    profiles: obj.profiles as Profile[],
+    profiles: (obj.profiles as Record<string, unknown>[]).map((p) =>
+      normalizeProfile(p),
+    ),
     foods: obj.foods as Food[],
     recipes: obj.recipes as Recipe[],
     recipe_items: obj.recipe_items as RecipeItem[],

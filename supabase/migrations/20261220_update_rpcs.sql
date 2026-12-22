@@ -115,3 +115,22 @@ AS $$
   ORDER BY consumed_at DESC, id DESC
   LIMIT LEAST(GREATEST(COALESCE(p_limit, 50), 1), 100);
 $$;
+
+-- Droits SQL explicites requis par les projets Supabase récents (avant évaluation RLS)
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+  public.profiles,
+  public.foods,
+  public.recipes,
+  public.recipe_items,
+  public.meals,
+  public.meal_items,
+  public.weight_logs,
+  public.quest_day_settings
+TO anon, authenticated;
+
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;
+
+GRANT EXECUTE ON FUNCTION public.get_daily_calories(UUID, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.search_past_meal_items(UUID, TEXT, INT) TO anon, authenticated;

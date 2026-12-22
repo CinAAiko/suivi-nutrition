@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ChevronLeft, Flame, RefreshCw, User, Utensils } from 'lucide-react';
+import { AlertTriangle, ChevronLeft, Flame, RefreshCw, TrendingUp, User, Utensils } from 'lucide-react';
 import type {
   ActiveModule,
   DailyCalorieRow,
@@ -9,12 +9,14 @@ import type {
   DraftRecipeItem,
   Food,
   FoodUpdateOptions,
+  MacroTargetsConfig,
   MealWithItems,
   NormalizedManualDraft,
   NutritionTab,
   Profile,
   QuestDaySetting,
   RecipeWithItems,
+  TrendsTab,
   WeightLog,
   QuestTab,
 } from '@/types';
@@ -41,6 +43,7 @@ import {
   updateFoodWithOptions,
   updateMeal,
   updateProfile,
+  updateProfileMacroTargets,
   updateRecipe,
   type FoodInput,
   type MealInput,
@@ -70,6 +73,7 @@ import { NavigationDrawer } from './NavigationDrawer';
 import { BottomNav } from './BottomNav';
 import { ToastBanner, type ToastState } from './ToastBanner';
 import { MealComposerTab } from './nutrition/MealComposerTab';
+import { DailySummaryTab } from './nutrition/DailySummaryTab';
 import { FoodsTab } from './nutrition/FoodsTab';
 import { RecipesTab, type RecipePrefillDraft } from './nutrition/RecipesTab';
 import { MealHistoryTab } from './nutrition/MealHistoryTab';
@@ -77,12 +81,19 @@ import { QuestOverviewTab } from './quest/QuestOverviewTab';
 import { MilestonesTab } from './quest/MilestonesTab';
 import { QuestHistoryTab } from './quest/QuestHistoryTab';
 import { QuestSettingsTab } from './quest/QuestSettingsTab';
+import {
+  TrendsModule,
+  type CachedProfileTrends,
+} from './trends/TrendsModule';
 
 export function AppShell() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [activeModule, setActiveModule] = useState<ActiveModule>('nutrition');
   const [nutritionTab, setNutritionTab] = useState<NutritionTab>('composer');
   const [questTab, setQuestTab] = useState<QuestTab>('quest');
+  const [trendsTab, setTrendsTab] = useState<TrendsTab>('deficit');
+  const [trendsDataVersion, setTrendsDataVersion] = useState(0);
+  const trendsCacheRef = useRef<Map<string, CachedProfileTrends>>(new Map());
 
   const [loading, setLoading] = useState(true);
   const [initError, setInitError] = useState<string | null>(null);
@@ -113,6 +124,10 @@ export function AppShell() {
   const [recipePrefill, setRecipePrefill] = useState<RecipePrefillDraft | null>(
     null,
   );
+  const [preselectedComposerDate, setPreselectedComposerDate] = useState<
+    string | null
+  >(null);
+  const [mealsRevision, setMealsRevision] = useState(0);
 
   // Toast
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -194,6 +209,7 @@ export function AppShell() {
           getWeightLogs(profile.id),
         ]);
       setMeals(loadedMeals);
+      setMealsRevision((prev) => prev + 1);
       setDailyCalories(loadedDaily);
       setDaySettings(loadedSettings);
       setWeightLogs(loadedWeights);
@@ -285,6 +301,7 @@ export function AppShell() {
     }
     if (options?.updateProfileMealItems && activeProfile) {
       await loadProfileData(activeProfile);
+      setTrendsDataVersion((v) => v + 1);
     }
 
     if (options?.updateProfileMealItems || options?.updateRecipeItems) {
@@ -344,6 +361,7 @@ export function AppShell() {
     if (!activeProfile) return;
     await createMeal(activeProfile.id, meal, items);
     await loadProfileData(activeProfile);
+    setTrendsDataVersion((v) => v + 1);
   };
 
   const handleUpdateMeal = async (
@@ -354,12 +372,14 @@ export function AppShell() {
     if (!activeProfile) return;
     await updateMeal(mealId, meal, items);
     await loadProfileData(activeProfile);
+    setTrendsDataVersion((v) => v + 1);
   };
 
   const handleDeleteMeal = async (mealId: string) => {
     if (!activeProfile) return;
     await deleteMeal(mealId);
     await loadProfileData(activeProfile);
+    setTrendsDataVersion((v) => v + 1);
   };
 
   const handleCopyMeal = async (
@@ -370,6 +390,7 @@ export function AppShell() {
     if (!activeProfile) return;
     await copyMeal(activeProfile.id, sourceMeal, localDate, consumedAt);
     await loadProfileData(activeProfile);
+    setTrendsDataVersion((v) => v + 1);
   };
 
   // =========================================================================
@@ -392,6 +413,7 @@ export function AppShell() {
       const rest = prev.filter((s) => s.local_date !== localDate);
       return [...rest, saved];
     });
+    setTrendsDataVersion((v) => v + 1);
   };
 
   const handleSaveProfile = async (
@@ -403,6 +425,22 @@ export function AppShell() {
       prev.map((p) => (p.id === updated.id ? updated : p)),
     );
     await loadProfileData(updated);
+    setTrendsDataVersion((v) => v + 1);
+  };
+
+  const handleSaveMacroTargets = async (config: MacroTargetsConfig) => {
+    if (!activeProfile) return;
+    const updated = await updateProfileMacroTargets(activeProfile.id, config);
+    setProfiles((prev) =>
+      prev.map((p) => (p.id === updated.id ? updated : p)),
+    );
+    setTrendsDataVersion((v) => v + 1);
+  };
+
+  const handleAddMealForDate = (localDate: string) => {
+    setPreselectedComposerDate(localDate);
+    setActiveModule('nutrition');
+    setNutritionTab('composer');
   };
 
   const handleAddWeightLog = async (weightKg: number, localDate?: string) => {
@@ -417,6 +455,7 @@ export function AppShell() {
     );
     setWeightLogs((prev) => [log, ...prev]);
     await loadProfileData(updated);
+    setTrendsDataVersion((v) => v + 1);
   };
 
   const handleDataRestored = async () => {
@@ -428,6 +467,8 @@ export function AppShell() {
     setProfiles(loadedProfiles);
     setFoods(loadedFoods);
     setRecipes(loadedRecipes);
+    trendsCacheRef.current.clear();
+    setTrendsDataVersion((v) => v + 1);
     const nextProfile =
       loadedProfiles.find((p) => p.id === activeProfileId) ??
       loadedProfiles[0] ??
@@ -578,13 +619,17 @@ export function AppShell() {
           <div className="flex min-w-0 items-center gap-1.5">
             {activeModule === 'nutrition' ? (
               <Utensils className="h-4 w-4 shrink-0 text-[#10b981]" />
-            ) : (
+            ) : activeModule === 'quest' ? (
               <Flame className="h-4 w-4 shrink-0 text-[#f97316]" />
+            ) : (
+              <TrendingUp className="h-4 w-4 shrink-0 text-[#38bdf8]" />
             )}
             <h1 className="truncate text-sm font-bold text-white">
               {activeModule === 'nutrition'
                 ? 'Suivi Alimentaire'
-                : 'Quête Déficit & Poids'}
+                : activeModule === 'quest'
+                  ? 'Quête Déficit & Poids'
+                  : 'Tendances & Statistiques'}
             </h1>
           </div>
 
@@ -625,6 +670,8 @@ export function AppShell() {
                 onClearPreselectedRecipe={() => setPreselectedRecipeId(null)}
                 prefilledManualDraft={prefilledManualDraft}
                 onClearPrefilledManualDraft={() => setPrefilledManualDraft(null)}
+                preselectedDate={preselectedComposerDate}
+                onClearPreselectedDate={() => setPreselectedComposerDate(null)}
                 onCreateFood={handleCreateFood}
                 onUpdateFood={handleUpdateFood}
                 onDeleteFood={handleDeleteFood}
@@ -632,6 +679,25 @@ export function AppShell() {
                 onOpenFoodsTab={() => setNutritionTab('foods')}
                 onOpenRecipesTab={() => setNutritionTab('recipes')}
                 onSaveAsRecipe={handleSaveDraftMealAsRecipe}
+                onNotify={notify}
+              />
+            )}
+
+            {nutritionTab === 'summary' && (
+              <DailySummaryTab
+                profile={activeProfile}
+                weightLogs={weightLogs}
+                foods={foods}
+                recipes={recipes}
+                mealsRevision={mealsRevision}
+                onSaveMacroTargets={handleSaveMacroTargets}
+                onUpdateMeal={handleUpdateMeal}
+                onDeleteMeal={handleDeleteMeal}
+                onAddMealForDate={handleAddMealForDate}
+                onOpenQuestSettings={() => {
+                  setActiveModule('quest');
+                  setQuestTab('settings');
+                }}
                 onNotify={notify}
               />
             )}
@@ -730,6 +796,22 @@ export function AppShell() {
             )}
           </>
         )}
+        {activeModule === 'trends' && (
+          <TrendsModule
+            profile={activeProfile}
+            activeTab={trendsTab}
+            weightLogs={weightLogs}
+            daySettings={daySettings}
+            cacheRef={trendsCacheRef}
+            dataVersion={trendsDataVersion}
+            onRefreshProfileData={refreshQuestData}
+            onOpenQuestSettings={() => {
+              setActiveModule('quest');
+              setQuestTab('settings');
+            }}
+            onNotify={notify}
+          />
+        )}
       </main>
 
       <BottomNav
@@ -738,6 +820,8 @@ export function AppShell() {
         onSelectNutritionTab={setNutritionTab}
         questTab={questTab}
         onSelectQuestTab={setQuestTab}
+        trendsTab={trendsTab}
+        onSelectTrendsTab={setTrendsTab}
       />
 
       <NavigationDrawer

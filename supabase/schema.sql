@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   start_weight_kg NUMERIC,
   target_weight_kg NUMERIC,
   start_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  macro_targets JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -269,6 +270,50 @@ AS $$
   LIMIT LEAST(GREATEST(COALESCE(p_limit, 50), 1), 100);
 $$;
 
+-- RPC 3 : Agrégation journalière des 8 macronutriments pour le Module 3 (Tendances)
+-- Un repas vide (sans aucun meal_items) est strictement exclu.
+CREATE OR REPLACE FUNCTION public.get_daily_macros(
+  p_profile_id UUID,
+  p_start_date DATE,
+  p_end_date DATE
+)
+RETURNS TABLE(
+  local_date DATE,
+  meal_count INT,
+  has_estimation BOOLEAN,
+  calories NUMERIC,
+  protein NUMERIC,
+  carbs NUMERIC,
+  sugars NUMERIC,
+  fat NUMERIC,
+  saturated_fat NUMERIC,
+  fiber NUMERIC,
+  salt NUMERIC
+)
+LANGUAGE sql
+STABLE
+AS $$
+  SELECT
+    m.local_date,
+    COUNT(DISTINCT m.id)::INT AS meal_count,
+    BOOL_OR((NOT m.is_exact) OR (NOT mi.is_exact)) AS has_estimation,
+    COALESCE(SUM(mi.calories), 0)::NUMERIC AS calories,
+    COALESCE(SUM(mi.protein), 0)::NUMERIC AS protein,
+    COALESCE(SUM(mi.carbs), 0)::NUMERIC AS carbs,
+    COALESCE(SUM(mi.sugars), 0)::NUMERIC AS sugars,
+    COALESCE(SUM(mi.fat), 0)::NUMERIC AS fat,
+    COALESCE(SUM(mi.saturated_fat), 0)::NUMERIC AS saturated_fat,
+    COALESCE(SUM(mi.fiber), 0)::NUMERIC AS fiber,
+    COALESCE(SUM(mi.salt), 0)::NUMERIC AS salt
+  FROM public.meals m
+  INNER JOIN public.meal_items mi ON mi.meal_id = m.id
+  WHERE m.profile_id = p_profile_id
+    AND m.local_date BETWEEN p_start_date AND p_end_date
+  GROUP BY m.local_date
+  HAVING COUNT(mi.id) > 0
+  ORDER BY m.local_date ASC;
+$$;
+
 -- -----------------------------------------------------------------------------
 -- 4. ROW LEVEL SECURITY (V1 familiale permissive sans Supabase Auth)
 -- -----------------------------------------------------------------------------
@@ -305,6 +350,26 @@ CREATE POLICY "allow_all_weight_logs" ON public.weight_logs FOR ALL USING (true)
 
 DROP POLICY IF EXISTS "allow_all_quest_day_settings" ON public.quest_day_settings;
 CREATE POLICY "allow_all_quest_day_settings" ON public.quest_day_settings FOR ALL USING (true) WITH CHECK (true);
+
+-- Droits SQL explicites requis par les projets Supabase récents (avant évaluation RLS)
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+  public.profiles,
+  public.foods,
+  public.recipes,
+  public.recipe_items,
+  public.meals,
+  public.meal_items,
+  public.weight_logs,
+  public.quest_day_settings
+TO anon, authenticated;
+
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;
+
+GRANT EXECUTE ON FUNCTION public.get_daily_calories(UUID, DATE, DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.search_past_meal_items(UUID, TEXT, INT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_daily_macros(UUID, DATE, DATE) TO anon, authenticated;
 
 -- -----------------------------------------------------------------------------
 -- 5. SEED MINIMAL (2 profils génériques uniquement — AUCUN aliment ni recette)

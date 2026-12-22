@@ -5,6 +5,7 @@ import {
   Database,
   Flame,
   HardDrive,
+  TrendingUp,
   User,
   Utensils,
   X,
@@ -169,6 +170,35 @@ export function NavigationDrawer({
                 <div className="text-sm font-semibold">Quête Déficit &amp; Poids</div>
                 <div className="text-[11px] text-zinc-400">
                   Déficit cumulé &amp; paliers 1 kg
+                </div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onSelectModule('trends');
+                onClose();
+              }}
+              className={`flex w-full items-center gap-3 rounded-2xl border px-3.5 py-3 text-left transition ${
+                activeModule === 'trends'
+                  ? 'border-[#38bdf8]/60 bg-[#38bdf8]/15 text-white'
+                  : 'border-[#27272a] bg-[#121216] text-zinc-300 hover:border-zinc-700'
+              }`}
+            >
+              <span
+                className={`flex h-9 w-9 items-center justify-center rounded-xl ${
+                  activeModule === 'trends'
+                    ? 'bg-[#38bdf8] text-black'
+                    : 'bg-zinc-800 text-[#38bdf8]'
+                }`}
+              >
+                <TrendingUp className="h-4 w-4" />
+              </span>
+              <div>
+                <div className="text-sm font-semibold">Tendances</div>
+                <div className="text-[11px] text-zinc-400">
+                  Déficit, macros &amp; poids
                 </div>
               </div>
             </button>

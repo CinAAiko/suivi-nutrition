@@ -6,6 +6,7 @@ import {
   calculateAgeFromBirthDate,
   enumerateLocalDates,
   formatFrenchLongDate,
+  formatFrenchSummaryDate,
 } from '../dates';
 import {
   applyManualMacroEdit,
@@ -24,7 +25,19 @@ import {
   calculateDailyBaseline,
   computeQuestState,
 } from '../quest';
-import type { Food, Profile, RecipeWithItems } from '@/types';
+import {
+  computeEnergyDistribution,
+  evaluateMacroGauge,
+  resolveMacroTargetsForDate,
+} from '../macroTargets';
+import {
+  buildMacroChartSeries,
+  buildTrendsSeries,
+  computeDeficitKpis,
+  getIsoWeekKey,
+  normalizeMacroValue,
+} from '../stats';
+import type { DailyMacroRow, Food, Profile, RecipeWithItems } from '@/types';
 
 describe('dates', () => {
   it('enumerates local dates inclusively without UTC drift', () => {
@@ -607,5 +620,387 @@ describe('cascade, copy-to-manual, and lossless macro edit', () => {
     const rescaled = rescaleItemMacros(edited.baseQuantity, edited.baseMacros, 50);
     assert.equal(rescaled.calories, 100);
     assert.equal(rescaled.protein, 10);
+  });
+});
+
+describe('macroTargets', () => {
+  const fullProfile: Profile = {
+    id: 'p1',
+    name: 'Profil 1',
+    sex: 'male',
+    height_cm: 180,
+    birth_date: '1990-01-01', // 36 ans le 2026-12-22
+    current_weight_kg: 90,
+    activity_factor: 1.2,
+    start_weight_kg: 100,
+    target_weight_kg: 85,
+    start_date: '2026-12-01',
+    macro_targets: {},
+    created_at: '2026-12-01T00:00:00Z',
+  };
+
+  it('computes automatic OMS/profile thresholds using historical weight(D) and Socle(D)', () => {
+    const res = resolveMacroTargetsForDate(
+      fullProfile,
+      [
+        {
+          id: 'w1',
+          profile_id: 'p1',
+          weight_kg: 90,
+          local_date: '2026-12-20',
+          recorded_at: '2026-12-20T08:00:00Z',
+        },
+      ],
+      '2026-12-19', // avant la pesée à 90 kg -> poids historique 100 kg
+    );
+
+    // 100 kg, 180 cm, 36 ans, homme => BMR 1950 => Socle = 2340
+    assert.equal(res.weightKg, 100);
+    assert.equal(res.socleKcal, 2340);
+    assert.equal(res.hasIncompleteAutoProfile, false);
+    assert.deepEqual(res.targets.calories, { key: 'calories', min: null, max: 2340, isAuto: true });
+    assert.deepEqual(res.targets.protein, { key: 'protein', min: 80, max: null, isAuto: true }); // 0.8 * 100
+    assert.deepEqual(res.targets.carbs, { key: 'carbs', min: 234, max: 322, isAuto: true }); // 40-55% / 4
+    assert.deepEqual(res.targets.sugars, { key: 'sugars', min: null, max: 59, isAuto: true }); // 10% / 4 = 58.5 -> 59
+    assert.deepEqual(res.targets.fat, { key: 'fat', min: 52, max: 91, isAuto: true }); // 20-35% / 9
+    assert.deepEqual(res.targets.saturated_fat, { key: 'saturated_fat', min: null, max: 26, isAuto: true }); // 10% / 9
+    assert.deepEqual(res.targets.fiber, { key: 'fiber', min: 25, max: null, isAuto: true });
+    assert.deepEqual(res.targets.salt, { key: 'salt', min: null, max: 5, isAuto: true });
+
+    // Le 2026-12-20 : poids 90 kg => BMR 1850 => Socle = 2220
+    const resAfterWeigh = resolveMacroTargetsForDate(
+      fullProfile,
+      [
+        {
+          id: 'w1',
+          profile_id: 'p1',
+          weight_kg: 90,
+          local_date: '2026-12-20',
+          recorded_at: '2026-12-20T08:00:00Z',
+        },
+      ],
+      '2026-12-20',
+    );
+    assert.equal(resAfterWeigh.weightKg, 90);
+    assert.equal(resAfterWeigh.socleKcal, 2220);
+    assert.equal(resAfterWeigh.targets.protein.min, 72); // 0.8 * 90
+  });
+
+  it('handles incomplete profile safely without NaN or Infinity', () => {
+    const incomplete: Profile = {
+      ...fullProfile,
+      sex: null,
+      height_cm: null,
+      birth_date: null,
+      start_weight_kg: null,
+      current_weight_kg: null,
+    };
+    const res = resolveMacroTargetsForDate(incomplete, [], '2026-12-22');
+    assert.equal(res.weightKg, null);
+    assert.equal(res.socleKcal, null);
+    assert.equal(res.hasIncompleteAutoProfile, true);
+    assert.equal(res.targets.calories.max, null);
+    assert.equal(res.targets.protein.min, null);
+    assert.equal(res.targets.carbs.min, null);
+    assert.equal(res.targets.carbs.max, null);
+    assert.equal(res.targets.sugars.max, null);
+    assert.equal(res.targets.fat.min, null);
+    assert.equal(res.targets.fat.max, null);
+    assert.equal(res.targets.saturated_fat.max, null);
+    assert.equal(res.targets.fiber.min, 25);
+    assert.equal(res.targets.salt.max, 5);
+  });
+
+  it('prioritizes custom overrides (min only, max only, both, none) and ignores them when isAuto is true', () => {
+    const profileWithOverrides: Profile = {
+      ...fullProfile,
+      macro_targets: {
+        protein: { isAuto: false, min: 140, max: null },
+        sugars: { isAuto: false, min: null, max: 30 },
+        carbs: { isAuto: false, min: 150, max: 220 },
+        salt: { isAuto: false, min: null, max: null },
+        calories: { isAuto: true, min: 1200, max: 1800 }, // ignored because isAuto === true
+      },
+    };
+    const res = resolveMacroTargetsForDate(profileWithOverrides, [], '2026-12-22');
+    assert.deepEqual(res.targets.protein, { key: 'protein', min: 140, max: null, isAuto: false });
+    assert.deepEqual(res.targets.sugars, { key: 'sugars', min: null, max: 30, isAuto: false });
+    assert.deepEqual(res.targets.carbs, { key: 'carbs', min: 150, max: 220, isAuto: false });
+    assert.deepEqual(res.targets.salt, { key: 'salt', min: null, max: null, isAuto: false });
+    assert.deepEqual(res.targets.calories, { key: 'calories', min: null, max: 2340, isAuto: true });
+  });
+
+  it('evaluates gauges across both, max_only, min_only, none, and edge cases', () => {
+    // both
+    const low = evaluateMacroGauge(50, 100, 200);
+    assert.equal(low.mode, 'both');
+    assert.equal(low.status, 'low');
+    assert.ok(low.cursorPercent < low.greenStartPercent);
+
+    const ok = evaluateMacroGauge(150, 100, 200);
+    assert.equal(ok.status, 'ok');
+    assert.ok(ok.cursorPercent >= ok.greenStartPercent && ok.cursorPercent <= ok.greenEndPercent);
+
+    const high = evaluateMacroGauge(400, 100, 200);
+    assert.equal(high.status, 'high');
+    assert.equal(high.cursorPercent, 100); // clamped
+
+    const bothZero = evaluateMacroGauge(0, 0, 0);
+    assert.equal(bothZero.status, 'ok');
+    assert.equal(bothZero.cursorPercent, 0);
+
+    // max_only
+    assert.equal(evaluateMacroGauge(4, null, 5).status, 'ok');
+    assert.equal(evaluateMacroGauge(5, null, 5).status, 'ok');
+    assert.equal(evaluateMacroGauge(6, null, 5).status, 'high');
+    assert.equal(evaluateMacroGauge(6, null, 5).cursorPercent, 100);
+    assert.equal(evaluateMacroGauge(1, null, 0).status, 'high');
+
+    // min_only
+    assert.equal(evaluateMacroGauge(0, 25, null).status, 'low');
+    assert.equal(evaluateMacroGauge(10, 25, null).status, 'low');
+    assert.equal(evaluateMacroGauge(25, 25, null).status, 'ok');
+    assert.equal(evaluateMacroGauge(40, 25, null).status, 'ok');
+    assert.equal(evaluateMacroGauge(40, 25, null).cursorPercent, 100);
+    assert.equal(evaluateMacroGauge(0, 0, null).status, 'ok');
+
+    // none & invalid values
+    const none = evaluateMacroGauge(100, null, null);
+    assert.equal(none.mode, 'none');
+    assert.equal(none.status, 'neutral');
+    const nanSafe = evaluateMacroGauge(Number.NaN, 10, 20);
+    assert.equal(nanSafe.status, 'low');
+    assert.equal(nanSafe.cursorPercent, 0);
+  });
+
+  it('computes energy distribution P/G/L summing to 100% and handles 0 kcal safely', () => {
+    const zero = computeEnergyDistribution({ protein: 0, carbs: 0, fat: 0 });
+    assert.equal(zero.hasEnergy, false);
+    assert.equal(zero.proteinPercent, 0);
+    assert.equal(zero.carbsPercent, 0);
+    assert.equal(zero.fatPercent, 0);
+
+    // P=100g (400 kcal), G=100g (400 kcal), L=22.22g (~200 kcal) => 40/40/20
+    const dist = computeEnergyDistribution({ protein: 100, carbs: 100, fat: 22.222 });
+    assert.equal(dist.hasEnergy, true);
+    assert.equal(dist.proteinPercent + dist.carbsPercent + dist.fatPercent, 100);
+    assert.equal(dist.proteinPercent, 40);
+    assert.equal(dist.carbsPercent, 40);
+    assert.equal(dist.fatPercent, 20);
+  });
+
+  it('formats French summary dates cleanly for today, yesterday, and older dates', () => {
+    assert.match(formatFrenchSummaryDate('2026-12-22', '2026-12-22'), /^Aujourd'hui · /);
+    assert.match(formatFrenchSummaryDate('2026-12-21', '2026-12-22'), /^Hier · /);
+    assert.match(formatFrenchSummaryDate('2026-12-20', '2026-12-22'), /2026$/);
+  });
+});
+
+describe('stats (Module 3 Tendances)', () => {
+  const profile: Profile = {
+    id: 'p1',
+    name: 'Profil 1',
+    sex: 'male',
+    height_cm: 180,
+    birth_date: '1990-01-01', // 36 ans en déc 2026 -> 100kg => BMR 1950 => Socle 2340
+    current_weight_kg: 100,
+    activity_factor: 1.2,
+    start_weight_kg: 100,
+    target_weight_kg: 90,
+    start_date: '2026-11-01',
+    macro_targets: {},
+    created_at: '2026-11-01T00:00:00Z',
+  };
+
+  const makeRow = (
+    local_date: string,
+    calories: number,
+    protein: number,
+    meal_count = 2,
+    has_estimation = false,
+  ): DailyMacroRow => ({
+    local_date,
+    meal_count,
+    has_estimation,
+    calories,
+    protein,
+    carbs: 200,
+    sugars: 30,
+    fat: 60,
+    saturated_fat: 15,
+    fiber: 25,
+    salt: 4,
+  });
+
+  it('strictly excludes empty days (meal_count = 0) and is_ignored = true days', () => {
+    const series = buildTrendsSeries({
+      profile,
+      dailyMacros: [
+        makeRow('2026-12-14', 1840, 120, 2, false), // valid: deficit +500
+        makeRow('2026-12-15', 0, 0, 0, false),      // empty: excluded
+        makeRow('2026-12-16', 3200, 180, 3, true),  // ignored: excluded
+        makeRow('2026-12-17', 2540, 100, 2, true),  // valid: surplus -200
+      ],
+      daySettings: [
+        { profile_id: 'p1', local_date: '2026-12-16', is_ignored: true, reason: 'Resto' },
+      ],
+      weightLogs: [],
+      startDate: '2026-12-14',
+      endDate: '2026-12-17',
+      scale: 'S',
+    });
+
+    assert.equal(series.length, 4);
+    assert.equal(series[0].countedDays, 1);
+    assert.equal(series[0].deficitTotal, 500);
+    assert.equal(series[0].macros.protein, 120);
+
+    // Empty day
+    assert.equal(series[1].countedDays, 0);
+    assert.equal(series[1].deficitTotal, null);
+    assert.equal(series[1].macros.calories, null);
+
+    // Ignored day
+    assert.equal(series[2].countedDays, 0);
+    assert.equal(series[2].deficitTotal, null);
+    assert.equal(series[2].macros.protein, null);
+
+    // Valid surplus day
+    assert.equal(series[3].countedDays, 1);
+    assert.equal(series[3].deficitTotal, -200);
+    assert.equal(series[3].hasEstimation, true);
+
+    const kpis = computeDeficitKpis({
+      profile,
+      dailyMacros: [
+        makeRow('2026-12-14', 1840, 120, 2, false),
+        makeRow('2026-12-15', 0, 0, 0, false),
+        makeRow('2026-12-16', 3200, 180, 3, true),
+        makeRow('2026-12-17', 2540, 100, 2, true),
+      ],
+      daySettings: [
+        { profile_id: 'p1', local_date: '2026-12-16', is_ignored: true, reason: null },
+      ],
+      weightLogs: [],
+      startDate: '2026-12-14',
+      endDate: '2026-12-17',
+      scale: 'S',
+    });
+    assert.equal(kpis.countedDays, 2);
+    assert.equal(kpis.totalDays, 4);
+    assert.equal(kpis.totalDeficitKcal, 300); // +500 + (-200)
+    assert.equal(kpis.avgDeficitPerCountedDay, 150);
+  });
+
+  it('aggregates by ISO week (6M) and month (A) with Total/Avg deficit, avg macros, and last known weight', () => {
+    // 2026-12-14 is Monday, 2026-12-20 is Sunday (same ISO week)
+    assert.equal(getIsoWeekKey('2026-12-14'), getIsoWeekKey('2026-12-20'));
+    assert.notEqual(getIsoWeekKey('2026-12-20'), getIsoWeekKey('2026-12-21'));
+
+    const rows: DailyMacroRow[] = [
+      makeRow('2026-11-28', 1940, 110, 2), // Nov: deficit +400
+      makeRow('2026-12-14', 1840, 100, 2), // Dec W1: deficit +500
+      makeRow('2026-12-16', 2040, 140, 2, true), // Dec W1: deficit +300
+    ];
+    const weights = [
+      { id: 'w1', profile_id: 'p1', weight_kg: 99.5, local_date: '2026-12-14', recorded_at: '2026-12-14T08:00:00Z' },
+      { id: 'w2', profile_id: 'p1', weight_kg: 98.2, local_date: '2026-12-16', recorded_at: '2026-12-16T08:00:00Z' },
+    ];
+
+    const weekly = buildTrendsSeries({
+      profile,
+      dailyMacros: rows,
+      daySettings: [],
+      weightLogs: weights,
+      startDate: '2026-12-14',
+      endDate: '2026-12-20',
+      scale: '6M',
+    });
+    assert.equal(weekly.length, 1);
+    assert.equal(weekly[0].countedDays, 2);
+    assert.equal(weekly[0].totalDays, 7);
+    assert.equal(weekly[0].hasEstimation, true);
+    // 14th weight 99.5 -> BMR 1945 -> Socle 2334 -> deficit = 494
+    // 16th weight 98.2 -> BMR 1932 -> Socle 2318 -> deficit = 278
+    assert.equal(weekly[0].deficitTotal, 772);
+    assert.equal(weekly[0].deficitAvg, 386);
+    assert.equal(weekly[0].macros.protein, 120); // average (100+140)/2
+    assert.equal(weekly[0].weightKg, 98.2);     // last weight in week
+
+    const monthly = buildTrendsSeries({
+      profile,
+      dailyMacros: rows,
+      daySettings: [],
+      weightLogs: weights,
+      startDate: '2026-11-28',
+      endDate: '2026-12-20',
+      scale: 'A',
+    });
+    assert.equal(monthly.length, 2);
+    assert.equal(monthly[0].key, '2026-11');
+    assert.equal(monthly[0].countedDays, 1);
+    assert.equal(monthly[0].deficitTotal, 400);
+    assert.equal(monthly[0].weightKg, null); // never replaced by 0
+    assert.equal(monthly[1].key, '2026-12');
+    assert.equal(monthly[1].countedDays, 2);
+    assert.equal(monthly[1].macros.protein, 120);
+    assert.equal(monthly[1].weightKg, 98.2);
+  });
+
+  it('normalizes multi-macros to index 100 across min+max, max only, min only, none, and divide-by-zero', () => {
+    // min + max: min=80, center=100, max=120, 0=0
+    assert.equal(normalizeMacroValue(100, { min: 100, max: 200 }, null), 80);
+    assert.equal(normalizeMacroValue(150, { min: 100, max: 200 }, null), 100);
+    assert.equal(normalizeMacroValue(200, { min: 100, max: 200 }, null), 120);
+    assert.equal(normalizeMacroValue(0, { min: 100, max: 200 }, null), 0);
+    assert.equal(normalizeMacroValue(250, { min: 100, max: 200 }, null), 140);
+
+    // max only
+    assert.equal(normalizeMacroValue(50, { min: null, max: 100 }, null), 50);
+    assert.equal(normalizeMacroValue(100, { min: null, max: 100 }, null), 100);
+    assert.equal(normalizeMacroValue(120, { min: null, max: 100 }, null), 120);
+    assert.equal(normalizeMacroValue(0, { min: null, max: 0 }, null), 0);
+
+    // min only
+    assert.equal(normalizeMacroValue(40, { min: 80, max: null }, null), 50);
+    assert.equal(normalizeMacroValue(80, { min: 80, max: null }, null), 100);
+    assert.equal(normalizeMacroValue(120, { min: 80, max: null }, null), 150);
+    assert.equal(normalizeMacroValue(10, { min: 0, max: null }, null), 100);
+
+    // none -> fallback to period average
+    assert.equal(normalizeMacroValue(150, { min: null, max: null }, 100), 150);
+    assert.equal(normalizeMacroValue(100, { min: null, max: null }, 0), 0);
+    assert.equal(normalizeMacroValue(null, { min: 100, max: 200 }, 150), null);
+
+    // buildMacroChartSeries switches cleanly between raw and normalized
+    const buckets = buildTrendsSeries({
+      profile,
+      dailyMacros: [makeRow('2026-12-20', 2000, 120)],
+      daySettings: [],
+      weightLogs: [],
+      startDate: '2026-12-20',
+      endDate: '2026-12-20',
+      scale: 'S',
+    });
+    const targets = {
+      calories: { min: null, max: 2340 },
+      protein: { min: 80, max: null },
+      carbs: { min: 200, max: 300 },
+      sugars: { min: null, max: 50 },
+      fat: { min: 50, max: 90 },
+      saturated_fat: { min: null, max: 25 },
+      fiber: { min: 25, max: null },
+      salt: { min: null, max: 5 },
+    };
+    const rawRes = buildMacroChartSeries(buckets, ['calories'], targets);
+    assert.equal(rawRes.mode, 'raw');
+    assert.equal(rawRes.data[0].plotted.calories, 2000);
+    assert.equal(rawRes.referenceLine?.y, 2340);
+
+    const normRes = buildMacroChartSeries(buckets, ['calories', 'carbs'], targets);
+    assert.equal(normRes.mode, 'normalized');
+    assert.deepEqual(normRes.referenceBand, { y1: 80, y2: 120 });
+    assert.equal(normRes.data[0].raw.calories, 2000); // true value preserved for tooltip
+    assert.equal(normRes.data[0].plotted.carbs, 80);  // 200 === min -> 80
   });
 });

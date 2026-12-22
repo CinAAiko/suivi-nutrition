@@ -1,7 +1,9 @@
 'use client';
 
 import {
+  Activity,
   Apple,
+  BarChart3,
   BookOpen,
   CalendarClock,
   Flame,
@@ -10,7 +12,7 @@ import {
   Trophy,
   Utensils,
 } from 'lucide-react';
-import type { ActiveModule, NutritionTab, QuestTab } from '@/types';
+import type { ActiveModule, NutritionTab, QuestTab, TrendsTab } from '@/types';
 
 interface BottomNavProps {
   activeModule: ActiveModule;
@@ -18,6 +20,8 @@ interface BottomNavProps {
   onSelectNutritionTab: (tab: NutritionTab) => void;
   questTab: QuestTab;
   onSelectQuestTab: (tab: QuestTab) => void;
+  trendsTab: TrendsTab;
+  onSelectTrendsTab: (tab: TrendsTab) => void;
 }
 
 export function BottomNav({
@@ -26,17 +30,24 @@ export function BottomNav({
   onSelectNutritionTab,
   questTab,
   onSelectQuestTab,
+  trendsTab,
+  onSelectTrendsTab,
 }: BottomNavProps) {
   return (
-    <nav className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-3 pb-[calc(env(safe-area-inset-bottom)+1rem)]">
-      <div className="pointer-events-auto mx-auto flex max-w-md items-center justify-around rounded-3xl border border-[#27272a] bg-[#121216]/85 p-1.5 shadow-2xl shadow-black/60 backdrop-blur-md">
+    <nav className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-2.5 pb-[calc(env(safe-area-inset-bottom)+1rem)]">
+      <div className="pointer-events-auto mx-auto flex max-w-md items-center justify-between gap-0.5 rounded-3xl border border-[#27272a] bg-[#121216]/85 p-1 shadow-2xl shadow-black/60 backdrop-blur-md">
         {activeModule === 'nutrition' ? (
           <>
             {[
               {
                 id: 'composer' as const,
-                label: 'Repas & Aliments',
+                label: 'Repas',
                 icon: Utensils,
+              },
+              {
+                id: 'summary' as const,
+                label: 'Bilan',
+                icon: BarChart3,
               },
               {
                 id: 'foods' as const,
@@ -61,19 +72,19 @@ export function BottomNav({
                   key={tab.id}
                   type="button"
                   onClick={() => onSelectNutritionTab(tab.id)}
-                  className={`flex flex-1 flex-col items-center gap-1 rounded-2xl px-1.5 py-2 text-[10px] font-medium transition ${
+                  className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl px-1 py-2 text-[10px] font-medium leading-tight transition ${
                     isActive
                       ? 'bg-[#10b981]/15 text-[#10b981]'
                       : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
-                  <Icon className="h-4 w-4" />
-                  <span className="truncate">{tab.label}</span>
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span className="whitespace-nowrap">{tab.label}</span>
                 </button>
               );
             })}
           </>
-        ) : (
+        ) : activeModule === 'quest' ? (
           <>
             {[
               { id: 'quest' as const, label: 'Quête', icon: Flame },
@@ -96,6 +107,31 @@ export function BottomNav({
                 >
                   <Icon className="h-4 w-4" />
                   <span className="truncate">{tab.label}</span>
+                </button>
+              );
+            })}
+          </>
+        ) : (
+          <>
+            {[
+              { id: 'deficit' as const, label: 'Déficit', icon: BarChart3 },
+              { id: 'macros' as const, label: 'Macros & Poids', icon: Activity },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const isActive = trendsTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => onSelectTrendsTab(tab.id)}
+                  className={`flex flex-1 flex-col items-center gap-1 rounded-2xl px-2 py-2 text-[10px] font-medium transition ${
+                    isActive
+                      ? 'bg-[#38bdf8]/15 text-[#38bdf8]'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                  <span className="whitespace-nowrap">{tab.label}</span>
                 </button>
               );
             })}

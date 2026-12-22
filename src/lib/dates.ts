@@ -149,6 +149,43 @@ export function formatFrenchShortDate(localDate: string): string {
   }).format(dt);
 }
 
+export function formatFrenchSummaryDate(
+  localDate: string,
+  todayLocalDate: string,
+): string {
+  const ymd = parseYMD(localDate);
+  if (!ymd) return localDate;
+  const dt = new Date(Date.UTC(ymd.y, ymd.m - 1, ymd.d, 12, 0, 0));
+
+  if (localDate === todayLocalDate) {
+    const short = new Intl.DateTimeFormat('fr-FR', {
+      timeZone: 'UTC',
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+    }).format(dt);
+    return `Aujourd'hui · ${short}`;
+  }
+
+  if (localDate === addDaysLocalDate(todayLocalDate, -1)) {
+    const short = new Intl.DateTimeFormat('fr-FR', {
+      timeZone: 'UTC',
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+    }).format(dt);
+    return `Hier · ${short}`;
+  }
+
+  return new Intl.DateTimeFormat('fr-FR', {
+    timeZone: 'UTC',
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  }).format(dt);
+}
+
 export function formatFrenchNumericDate(localDate: string): string {
   const ymd = parseYMD(localDate);
   if (!ymd) return localDate;
