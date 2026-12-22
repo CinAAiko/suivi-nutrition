@@ -52,7 +52,7 @@ export const MACRO_TARGET_META: Record<MacroKey, MacroTargetMeta> = {
     unit: 'g',
     color: '#f43f5e',
     decimals: 1,
-    autoDescription: '< 10 % des kcal · OMS',
+    autoDescription: '< 10 % des kcal · OMS (sucres ajoutés est.)',
   },
   fat: {
     key: 'fat',

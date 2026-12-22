@@ -20,6 +20,7 @@ import { extractMacros, filterAndSortFoods } from '@/lib/nutrition';
 import { parseAiFoodJson, type ParsedAiFoodData } from '@/lib/aiJson';
 import type { FoodInput } from '@/lib/dataStore';
 import { MacroSummaryRow } from '@/components/MacroSummaryRow';
+import { SugarSourceBadge } from '@/components/SugarSourceSelector';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { FoodFormModal } from './FoodFormModal';
 
@@ -327,6 +328,9 @@ export function FoodsTab({
                       <span className="rounded-full border border-[#27272a] bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-400">
                         {refLabel}
                       </span>
+                      {(isExpanded || food.sugars > 0) && (
+                        <SugarSourceBadge source={food.sugar_source} short={!isExpanded} />
+                      )}
                       {food.categories.map((cat) => (
                         <span
                           key={cat}
@@ -351,6 +355,7 @@ export function FoodsTab({
                 <MacroSummaryRow
                   macros={extractMacros(food)}
                   showAll={isExpanded}
+                  sugarSource={food.sugar_source}
                 />
 
                 {/* Actions */}

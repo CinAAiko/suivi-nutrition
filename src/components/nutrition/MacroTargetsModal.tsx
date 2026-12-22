@@ -249,6 +249,11 @@ export function MacroTargetsModal({
                     <p className="mt-0.5 pl-4 text-[11px] text-zinc-400">
                       {meta.autoDescription}
                     </p>
+                    {key === 'sugars' && (
+                      <p className="mt-0.5 pl-4 text-[10px] text-zinc-500">
+                        Calculé selon l&apos;origine des sucres (0 % naturel, 50 % mixte, 100 % ajouté).
+                      </p>
+                    )}
                   </div>
 
                   <label className="flex shrink-0 cursor-pointer items-center gap-2 rounded-xl border border-[#27272a] bg-zinc-950 px-2.5 py-1.5 text-[11px] font-medium text-zinc-200">

@@ -22,6 +22,7 @@ import type {
   PastMealItemRow,
   RecipeWithItems,
   RefBasis,
+  SugarSource,
 } from '@/types';
 import { FOOD_CATEGORIES } from '@/lib/constants';
 import { formatFrenchShortDate } from '@/lib/dates';
@@ -34,9 +35,12 @@ import {
   formatNumber,
   generateClientId,
   normalizePastItemToManualDraft,
+  normalizeSugarSource,
   parseDecimalInput,
   rescaleItemMacros,
+  roundMacro,
   scaleMacros,
+  sumAddedSugars,
   sumMacros,
 } from '@/lib/nutrition';
 import type { ParsedAiFoodData } from '@/lib/aiJson';
@@ -51,6 +55,11 @@ import {
   type MacroInputStrings,
 } from '@/components/MacroInputsGrid';
 import { MacroSummaryRow } from '@/components/MacroSummaryRow';
+import {
+  nextSugarSource,
+  SugarSourceBadge,
+  SugarSourceSelector,
+} from '@/components/SugarSourceSelector';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { EditItemMacrosModal } from './EditItemMacrosModal';
 
@@ -124,6 +133,7 @@ export function RecipesTab({
   const [manualQty, setManualQty] = useState('100');
   const [manualUnit, setManualUnit] = useState<'g' | 'ml' | 'unité'>('g');
   const [manualRefBasis, setManualRefBasis] = useState<RefBasis>('per_100');
+  const [manualSugarSource, setManualSugarSource] = useState<SugarSource>('added');
   const [manualExact, setManualExact] = useState(true);
   const [manualMacros, setManualMacros] = useState<MacroInputStrings>({
     ...EMPTY_MACRO_STRINGS,
@@ -196,6 +206,7 @@ export function RecipesTab({
           quantity: it.quantity,
           unit: it.unit,
           is_exact: it.is_exact,
+          sugar_source: normalizeSugarSource(it.sugar_source),
           ...macros,
           baseQuantity: it.quantity > 0 ? it.quantity : 1,
           baseMacros: macros,
@@ -232,10 +243,15 @@ export function RecipesTab({
 
   // Live 3-view synthesis for editor
   const liveTotalMacros = useMemo(() => sumMacros(items), [items]);
+  const liveTotalAddedSugars = useMemo(() => sumAddedSugars(items), [items]);
   const liveServings = Math.max(0.1, parseDecimalInput(servings) || 1);
   const livePerServingMacros = useMemo(
     () => scaleMacros(liveTotalMacros, 1 / liveServings),
     [liveTotalMacros, liveServings],
+  );
+  const livePerServingAddedSugars = useMemo(
+    () => roundMacro(liveTotalAddedSugars / liveServings, 1),
+    [liveTotalAddedSugars, liveServings],
   );
   const liveTotalWeight = parseDecimalInput(totalWeight);
   const livePer100Macros = useMemo(
@@ -244,6 +260,13 @@ export function RecipesTab({
         ? scaleMacros(liveTotalMacros, 100 / liveTotalWeight)
         : null,
     [liveTotalMacros, liveTotalWeight],
+  );
+  const livePer100AddedSugars = useMemo(
+    () =>
+      liveTotalWeight > 0
+        ? roundMacro((liveTotalAddedSugars * 100) / liveTotalWeight, 1)
+        : null,
+    [liveTotalAddedSugars, liveTotalWeight],
   );
   const ingredientsSumWeight = useMemo(
     () =>
@@ -293,6 +316,7 @@ export function RecipesTab({
         quantity: qty,
         unit,
         is_exact: true,
+        sugar_source: normalizeSugarSource(food.sugar_source),
         ...scaled,
         baseQuantity: food.ref_basis === 'per_100' ? 100 : 1,
         baseMacros: refMacros,
@@ -314,6 +338,7 @@ export function RecipesTab({
         quantity: row.quantity,
         unit: row.unit,
         is_exact: row.is_exact,
+        sugar_source: normalizeSugarSource(row.sugar_source),
         ...macros,
         baseQuantity: row.quantity > 0 ? row.quantity : 1,
         baseMacros: macros,
@@ -334,6 +359,7 @@ export function RecipesTab({
         quantity: it.quantity,
         unit: it.unit,
         is_exact: it.is_exact,
+        sugar_source: normalizeSugarSource(it.sugar_source),
         ...macros,
         baseQuantity: it.quantity > 0 ? it.quantity : 1,
         baseMacros: macros,
@@ -376,12 +402,14 @@ export function RecipesTab({
         quantity: qty,
         unit: manualUnit,
         is_exact: manualExact,
+        sugar_source: manualSugarSource,
         ...scaled,
         baseQuantity: manualRefBasis === 'per_100' ? 100 : 1,
         baseMacros: refMacros,
       },
     ]);
     setManualName('');
+    setManualSugarSource('added');
     setManualMacros({ ...EMPTY_MACRO_STRINGS });
     onNotify('Ingrédient ajouté à la recette.', 'success');
   };
@@ -390,6 +418,7 @@ export function RecipesTab({
     if (data.name) setManualName(data.name);
     setManualFoodType(data.food_type);
     setManualRefBasis(data.ref_basis);
+    setManualSugarSource(normalizeSugarSource(data.sugar_source));
     setManualUnit(
       data.ref_basis === 'per_unit'
         ? 'unité'
@@ -464,6 +493,7 @@ export function RecipesTab({
         quantity: it.quantity,
         unit: it.unit,
         is_exact: it.is_exact,
+        sugar_source: normalizeSugarSource(it.sugar_source),
         ...extractMacros(it),
       }));
 
@@ -629,20 +659,31 @@ export function RecipesTab({
             <p className="mb-1 text-[10px] font-semibold text-zinc-400">
               Par portion (1 / {formatNumber(liveServings, 2)})
             </p>
-            <MacroSummaryRow macros={livePerServingMacros} />
+            <MacroSummaryRow
+              macros={livePerServingMacros}
+              addedSugars={livePerServingAddedSugars}
+            />
           </div>
           <div>
             <p className="mb-1 text-[10px] font-semibold text-zinc-400">
               Total recette
             </p>
-            <MacroSummaryRow macros={liveTotalMacros} showAll />
+            <MacroSummaryRow
+              macros={liveTotalMacros}
+              showAll
+              addedSugars={liveTotalAddedSugars}
+            />
           </div>
           {livePer100Macros && (
             <div>
               <p className="mb-1 text-[10px] font-semibold text-zinc-400">
                 Pour 100{isLiquid ? 'ml' : 'g'}
               </p>
-              <MacroSummaryRow macros={livePer100Macros} compact />
+              <MacroSummaryRow
+                macros={livePer100Macros}
+                compact
+                addedSugars={livePer100AddedSugars}
+              />
             </div>
           )}
         </section>
@@ -680,6 +721,21 @@ export function RecipesTab({
                           <span className="rounded-full bg-[#9333ea]/20 px-1.5 py-0.5 text-[9px] font-semibold text-purple-300">
                             Estimation
                           </span>
+                        )}
+                        {it.sugars > 0 && (
+                          <SugarSourceBadge
+                            source={it.sugar_source}
+                            short
+                            onClick={() =>
+                              setItems((prev) =>
+                                prev.map((x) =>
+                                  x.clientId === it.clientId
+                                    ? { ...x, sugar_source: nextSugarSource(x.sugar_source) }
+                                    : x,
+                                ),
+                              )
+                            }
+                          />
                         )}
                       </div>
                       <div className="mt-1">
@@ -890,6 +946,7 @@ export function RecipesTab({
                             setManualQty(String(draft.quantity));
                             setManualUnit(draft.unit);
                             setManualRefBasis(draft.ref_basis);
+                            setManualSugarSource(normalizeSugarSource(draft.sugar_source));
                             setManualExact(draft.is_exact);
                             setManualMacros({
                               protein: String(draft.macros.protein),
@@ -1043,6 +1100,11 @@ export function RecipesTab({
                   manualRefBasis === 'per_100' ? 'pour 100g/ml' : 'par 1 unité'
                 }
               />
+              <SugarSourceSelector
+                value={manualSugarSource}
+                onChange={setManualSugarSource}
+                compact
+              />
               <button
                 type="button"
                 onClick={handleAddManualIngredient}
@@ -1195,13 +1257,23 @@ export function RecipesTab({
                     <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
                       Par portion
                     </p>
-                    <MacroSummaryRow macros={stats.perServingMacros} />
+                    <MacroSummaryRow
+                      macros={stats.perServingMacros}
+                      addedSugars={stats.perServingAddedSugars}
+                    />
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#27272a]/70 pt-2">
                     <div className="text-[10px] text-zinc-400">
                       <span className="font-semibold text-zinc-300">Total :</span>{' '}
                       {formatNumber(stats.totalMacros.calories, 0)} kcal ·{' '}
-                      {formatNumber(stats.totalMacros.protein, 1)}g prot.
+                      {formatNumber(stats.totalMacros.protein, 1)}g prot. ·{' '}
+                      <span style={{ color: '#f43f5e' }}>
+                        {formatNumber(stats.totalMacros.sugars, 1)}g suc.
+                      </span>{' '}
+                      (≈ {formatNumber(stats.totalAddedSugars, 1)}g aj.) ·{' '}
+                      <span style={{ color: '#f97316' }}>
+                        {formatNumber(stats.totalMacros.saturated_fat, 1)}g sat.
+                      </span>
                     </div>
                     {stats.per100Macros && (
                       <div className="text-[10px] text-zinc-400">
@@ -1209,7 +1281,10 @@ export function RecipesTab({
                           /100{recipe.is_liquid ? 'ml' : 'g'} :
                         </span>{' '}
                         {formatNumber(stats.per100Macros.calories, 0)} kcal ·{' '}
-                        {formatNumber(stats.per100Macros.protein, 1)}g prot.
+                        {formatNumber(stats.per100Macros.protein, 1)}g prot. ·{' '}
+                        <span style={{ color: '#f97316' }}>
+                          {formatNumber(stats.per100Macros.saturated_fat, 1)}g sat.
+                        </span>
                       </div>
                     )}
                   </div>

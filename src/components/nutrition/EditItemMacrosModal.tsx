@@ -2,15 +2,17 @@
 
 import { useEffect, useState } from 'react';
 import { Check, Sparkles } from 'lucide-react';
-import type { MacroKey, Macros } from '@/types';
+import type { MacroKey, Macros, SugarSource } from '@/types';
 import { MACRO_FIELDS } from '@/lib/constants';
-import { parseDecimalInput } from '@/lib/nutrition';
+import { normalizeSugarSource, parseDecimalInput } from '@/lib/nutrition';
+import { SugarSourceSelector } from '@/components/SugarSourceSelector';
 
 export interface EditableMacroItem extends Macros {
   name: string;
   quantity: number;
   unit: string;
   is_exact: boolean;
+  sugar_source?: SugarSource;
   food_id?: string | null;
 }
 
@@ -24,6 +26,7 @@ interface EditItemMacrosModalProps {
     quantity: number;
     unit: string;
     is_exact: boolean;
+    sugar_source: SugarSource;
   } & Macros) => void;
   onNotify: (message: string, tone?: 'success' | 'error') => void;
 }
@@ -40,6 +43,7 @@ export function EditItemMacrosModal({
   const [quantity, setQuantity] = useState('0');
   const [unit, setUnit] = useState('g');
   const [isExact, setIsExact] = useState(true);
+  const [sugarSource, setSugarSource] = useState<SugarSource>('added');
   const [macros, setMacros] = useState<Record<MacroKey, string>>({
     protein: '0',
     calories: '0',
@@ -57,6 +61,7 @@ export function EditItemMacrosModal({
     setQuantity(String(item.quantity));
     setUnit(item.unit);
     setIsExact(item.is_exact);
+    setSugarSource(normalizeSugarSource(item.sugar_source));
     setMacros({
       protein: String(item.protein ?? 0),
       calories: String(item.calories ?? 0),
@@ -86,6 +91,7 @@ export function EditItemMacrosModal({
       quantity: parsedQty,
       unit,
       is_exact: isExact,
+      sugar_source: sugarSource,
       protein: parseDecimalInput(macros.protein),
       calories: parseDecimalInput(macros.calories),
       carbs: parseDecimalInput(macros.carbs),
@@ -216,6 +222,8 @@ export function EditItemMacrosModal({
               ))}
             </div>
           </div>
+
+          <SugarSourceSelector value={sugarSource} onChange={setSugarSource} />
 
           {item.food_id && (
             <p className="rounded-xl border border-[#27272a] bg-zinc-950/60 px-3 py-2 text-[11px] text-zinc-400">

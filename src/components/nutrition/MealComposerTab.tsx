@@ -25,6 +25,7 @@ import type {
   PastMealItemRow,
   RecipeWithItems,
   RefBasis,
+  SugarSource,
 } from '@/types';
 import { FOOD_CATEGORIES, ITEM_UNITS } from '@/lib/constants';
 import {
@@ -45,8 +46,10 @@ import {
   formatNumber,
   generateClientId,
   normalizePastItemToManualDraft,
+  normalizeSugarSource,
   parseDecimalInput,
   rescaleItemMacros,
+  sumAddedSugars,
   sumMacros,
 } from '@/lib/nutrition';
 import type { ParsedAiFoodData } from '@/lib/aiJson';
@@ -57,6 +60,11 @@ import {
   type MacroInputStrings,
 } from '@/components/MacroInputsGrid';
 import { MacroSummaryRow } from '@/components/MacroSummaryRow';
+import {
+  nextSugarSource,
+  SugarSourceBadge,
+  SugarSourceSelector,
+} from '@/components/SugarSourceSelector';
 import { EditFoodModal } from './EditFoodModal';
 import { EditItemMacrosModal } from './EditItemMacrosModal';
 
@@ -148,6 +156,7 @@ export function MealComposerTab({
   const [manualQty, setManualQty] = useState('100');
   const [manualUnit, setManualUnit] = useState<ItemUnit>('g');
   const [manualRefBasis, setManualRefBasis] = useState<RefBasis>('per_100');
+  const [manualSugarSource, setManualSugarSource] = useState<SugarSource>('added');
   const [manualMacros, setManualMacros] = useState<MacroInputStrings>({
     ...EMPTY_MACRO_STRINGS,
   });
@@ -166,6 +175,7 @@ export function MealComposerTab({
     setManualQty(String(draft.quantity));
     setManualUnit(draft.unit);
     setManualRefBasis(draft.ref_basis);
+    setManualSugarSource(normalizeSugarSource(draft.sugar_source));
     setIsExact(draft.is_exact);
     setManualMacros({
       protein: String(draft.macros.protein),
@@ -308,6 +318,7 @@ export function MealComposerTab({
   );
 
   const mealTotalMacros = useMemo(() => sumMacros(draftItems), [draftItems]);
+  const mealAddedSugars = useMemo(() => sumAddedSugars(draftItems), [draftItems]);
 
   const handleResetNow = () => {
     setLocalDate(getTodayLocalDate());
@@ -371,6 +382,7 @@ export function MealComposerTab({
     if (data.name) setManualName(data.name);
     setManualFoodType(data.food_type);
     setManualRefBasis(data.ref_basis);
+    setManualSugarSource(normalizeSugarSource(data.sugar_source));
     if (data.ref_basis === 'per_unit') {
       setManualUnit('unité');
       setManualQty('1');
@@ -416,6 +428,7 @@ export function MealComposerTab({
           name: trimmedName,
           food_type: manualFoodType,
           ref_basis: manualRefBasis,
+          sugar_source: manualSugarSource,
           categories: manualCategories,
           ...manualRefMacros,
         });
@@ -435,6 +448,7 @@ export function MealComposerTab({
       quantity: qty,
       unit: manualUnit,
       is_exact: isExact,
+      sugar_source: manualSugarSource,
       ...manualCalculated,
       baseQuantity: manualRefBasis === 'per_100' ? 100 : 1,
       baseMacros: manualRefMacros,
@@ -442,6 +456,7 @@ export function MealComposerTab({
 
     setDraftItems((prev) => [...prev, draft]);
     setManualName('');
+    setManualSugarSource('added');
     setManualMacros({ ...EMPTY_MACRO_STRINGS });
     setSaveToCatalog(false);
     setManualCategories([]);
@@ -464,6 +479,7 @@ export function MealComposerTab({
       quantity: row.quantity,
       unit: row.unit,
       is_exact: row.is_exact,
+      sugar_source: normalizeSugarSource(row.sugar_source),
       ...macros,
       baseQuantity: row.quantity > 0 ? row.quantity : 1,
       baseMacros: macros,
@@ -521,6 +537,7 @@ export function MealComposerTab({
           quantity: it.quantity,
           unit: it.unit,
           is_exact: it.is_exact,
+          sugar_source: normalizeSugarSource(it.sugar_source),
           ...extractMacros(it),
         })),
       );
@@ -646,6 +663,21 @@ export function MealComposerTab({
                         <span className="inline-flex items-center gap-0.5 rounded-full bg-[#9333ea]/20 px-1.5 py-0.5 text-[9px] font-semibold text-purple-300">
                           Estimation
                         </span>
+                      )}
+                      {item.sugars > 0 && (
+                        <SugarSourceBadge
+                          source={item.sugar_source}
+                          short
+                          onClick={() =>
+                            setDraftItems((prev) =>
+                              prev.map((d) =>
+                                d.clientId === item.clientId
+                                  ? { ...d, sugar_source: nextSugarSource(d.sugar_source) }
+                                  : d,
+                              ),
+                            )
+                          }
+                        />
                       )}
                     </div>
                     <div className="mt-1">
@@ -1107,6 +1139,11 @@ export function MealComposerTab({
               }
             />
 
+            <SugarSourceSelector
+              value={manualSugarSource}
+              onChange={setManualSugarSource}
+            />
+
             {/* Option enregistrement catalogue partagé */}
             <div className="space-y-2 rounded-2xl border border-[#27272a] bg-zinc-950/60 p-3">
               <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-200">
@@ -1146,7 +1183,11 @@ export function MealComposerTab({
               <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-[#fb923c]">
                 Apports totaux calculés au pro rata ({manualQty || '0'} {manualUnit})
               </p>
-              <MacroSummaryRow macros={manualCalculated} showAll />
+              <MacroSummaryRow
+                macros={manualCalculated}
+                showAll
+                sugarSource={manualSugarSource}
+              />
             </div>
 
             <button
@@ -1326,7 +1367,11 @@ export function MealComposerTab({
             <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[#10b981]">
               Synthèse du Repas
             </h3>
-            <MacroSummaryRow macros={mealTotalMacros} showAll />
+            <MacroSummaryRow
+              macros={mealTotalMacros}
+              showAll
+              addedSugars={mealAddedSugars}
+            />
           </div>
         )}
 

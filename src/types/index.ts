@@ -11,6 +11,10 @@ export interface Macros {
 
 export type MacroKey = keyof Macros;
 
+export type SugarSource = 'natural' | 'mixed' | 'added';
+
+export type TrendSeriesKey = MacroKey | 'added_sugars';
+
 export interface MacroTargetOverride {
   isAuto: boolean;
   min: number | null; // null = pas de limite basse
@@ -50,6 +54,7 @@ export interface Food extends Macros {
   food_type: FoodType;
   categories: string[];
   ref_basis: RefBasis;
+  sugar_source: SugarSource;
   created_at: string;
 }
 
@@ -75,6 +80,7 @@ export interface RecipeItem extends Macros {
   quantity: number;
   unit: string;
   is_exact: boolean;
+  sugar_source: SugarSource;
 }
 
 export interface RecipeWithItems extends Recipe {
@@ -102,6 +108,7 @@ export interface MealItem extends Macros {
   quantity: number;
   unit: ItemUnit;
   is_exact: boolean;
+  sugar_source: SugarSource;
 }
 
 export interface MealWithItems extends Meal {
@@ -134,6 +141,7 @@ export interface DailyMacroRow extends Macros {
   local_date: string;
   meal_count: number;
   has_estimation: boolean;
+  added_sugars: number;
 }
 
 export interface PastMealItemRow extends Macros {
@@ -149,6 +157,7 @@ export interface PastMealItemRow extends Macros {
   quantity: number;
   unit: ItemUnit;
   is_exact: boolean;
+  sugar_source: SugarSource;
 }
 
 /**
@@ -165,6 +174,7 @@ export interface DraftMealItem extends Macros {
   quantity: number;
   unit: ItemUnit;
   is_exact: boolean;
+  sugar_source: SugarSource;
   baseQuantity: number;
   baseMacros: Macros;
 }
@@ -181,6 +191,7 @@ export interface DraftRecipeItem extends Macros {
   quantity: number;
   unit: string;
   is_exact: boolean;
+  sugar_source: SugarSource;
   baseQuantity: number;
   baseMacros: Macros;
 }
@@ -266,6 +277,7 @@ export interface NormalizedManualDraft {
   unit: 'g' | 'ml' | 'unité';
   ref_basis: RefBasis;
   is_exact: boolean;
+  sugar_source: SugarSource;
   macros: Macros;
 }
 

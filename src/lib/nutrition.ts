@@ -10,7 +10,56 @@ import type {
   NormalizedManualDraft,
   RecipeWithItems,
   RefBasis,
+  SugarSource,
 } from '@/types';
+
+export function normalizeSugarSource(value: unknown): SugarSource {
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase();
+    if (normalized === 'natural' || normalized === 'mixed' || normalized === 'added') {
+      return normalized;
+    }
+  }
+  return 'added';
+}
+
+export function computeAddedSugars(
+  sugars: number,
+  source?: SugarSource | null,
+): number {
+  const safeSugars = Number.isFinite(sugars) && sugars > 0 ? sugars : 0;
+  const factor = source === 'natural' ? 0 : source === 'mixed' ? 0.5 : 1;
+  return roundMacro(safeSugars * factor, 1);
+}
+
+export function sumAddedSugars(
+  items: ReadonlyArray<{ sugars?: number; sugar_source?: SugarSource | null }>,
+): number {
+  let total = 0;
+  for (const item of items) {
+    const sugars = Number(item.sugars) || 0;
+    if (sugars <= 0) continue;
+    const factor =
+      item.sugar_source === 'natural'
+        ? 0
+        : item.sugar_source === 'mixed'
+          ? 0.5
+          : 1;
+    total += sugars * factor;
+  }
+  return roundMacro(total, 1);
+}
+
+export function deriveSugarSourceFromRatio(
+  sugars: number,
+  addedSugars: number,
+): SugarSource {
+  if (!Number.isFinite(sugars) || sugars <= 0) return 'natural';
+  const ratio = Math.max(0, addedSugars) / sugars;
+  if (ratio <= 0.25) return 'natural';
+  if (ratio <= 0.75) return 'mixed';
+  return 'added';
+}
 
 export const ZERO_MACROS: Macros = {
   protein: 0,
@@ -147,6 +196,10 @@ export interface RecipeStats {
   totalMacros: Macros;
   perServingMacros: Macros;
   per100Macros: Macros | null;
+  totalAddedSugars: number;
+  perServingAddedSugars: number;
+  per100AddedSugars: number | null;
+  derivedSugarSource: SugarSource;
   isExact: boolean;
   estimatedCount: number;
   totalIngredientsWeight: number;
@@ -154,13 +207,24 @@ export interface RecipeStats {
 
 export function computeRecipeStats(recipe: RecipeWithItems): RecipeStats {
   const totalMacros = sumMacros(recipe.items);
+  const totalAddedSugars = sumAddedSugars(recipe.items);
   const servings = recipe.servings > 0 ? recipe.servings : 1;
   const perServingMacros = scaleMacros(totalMacros, 1 / servings);
+  const perServingAddedSugars = roundMacro(totalAddedSugars / servings, 1);
 
   const per100Macros =
     recipe.total_weight_g && recipe.total_weight_g > 0
       ? scaleMacros(totalMacros, 100 / recipe.total_weight_g)
       : null;
+  const per100AddedSugars =
+    recipe.total_weight_g && recipe.total_weight_g > 0
+      ? roundMacro((totalAddedSugars * 100) / recipe.total_weight_g, 1)
+      : null;
+
+  const derivedSugarSource = deriveSugarSourceFromRatio(
+    totalMacros.sugars,
+    totalAddedSugars,
+  );
 
   const estimatedCount = recipe.items.filter((item) => !item.is_exact).length;
   const isExact = recipe.items.length > 0 ? estimatedCount === 0 : true;
@@ -179,6 +243,10 @@ export function computeRecipeStats(recipe: RecipeWithItems): RecipeStats {
     totalMacros,
     perServingMacros,
     per100Macros,
+    totalAddedSugars,
+    perServingAddedSugars,
+    per100AddedSugars,
+    derivedSugarSource,
     isExact,
     estimatedCount,
     totalIngredientsWeight,
@@ -209,6 +277,7 @@ export function buildDraftMealItemFromFood(
     quantity,
     unit,
     is_exact: isExact,
+    sugar_source: normalizeSugarSource(food.sugar_source),
     ...scaled,
     baseQuantity,
     baseMacros: refMacros,
@@ -226,6 +295,7 @@ export function buildDraftMealItemFromMealItem(item: MealItem): DraftMealItem {
     quantity: item.quantity,
     unit: item.unit,
     is_exact: item.is_exact,
+    sugar_source: normalizeSugarSource(item.sugar_source),
     ...macros,
     baseQuantity: item.quantity > 0 ? item.quantity : 1,
     baseMacros: item.quantity > 0 ? macros : { ...ZERO_MACROS },
@@ -275,6 +345,7 @@ export function buildMealItemsFromRecipe(
         quantity: roundMacro(safeQty, 2),
         unit,
         is_exact: stats.isExact,
+        sugar_source: stats.derivedSugarSource,
         ...scaled,
         baseQuantity: baseQty,
         baseMacros,
@@ -297,6 +368,7 @@ export function buildMealItemsFromRecipe(
       quantity: scaledQty,
       unit: normalizedUnit,
       is_exact: item.is_exact,
+      sugar_source: normalizeSugarSource(item.sugar_source),
       ...scaledMacros,
       baseQuantity: item.quantity > 0 ? item.quantity : 1,
       baseMacros: item.quantity > 0 ? itemMacros : { ...ZERO_MACROS },
@@ -390,11 +462,13 @@ export function normalizePastItemToManualDraft(
     quantity: number;
     unit: string;
     is_exact: boolean;
+    sugar_source?: SugarSource;
   } & Macros,
 ): NormalizedManualDraft {
   const rawMacros = extractMacros(item);
   const safeUnit: 'g' | 'ml' | 'unité' =
     item.unit === 'g' || item.unit === 'ml' ? item.unit : 'unité';
+  const sugar_source = normalizeSugarSource(item.sugar_source);
   const qty = Number(item.quantity);
 
   if (!Number.isFinite(qty) || qty <= 0) {
@@ -405,6 +479,7 @@ export function normalizePastItemToManualDraft(
       unit: safeUnit,
       ref_basis: 'per_unit',
       is_exact: item.is_exact,
+      sugar_source,
       macros: rawMacros,
     };
   }
@@ -417,6 +492,7 @@ export function normalizePastItemToManualDraft(
       unit: item.unit,
       ref_basis: 'per_100',
       is_exact: item.is_exact,
+      sugar_source,
       macros: scaleMacros(rawMacros, 100 / qty),
     };
   }
@@ -428,12 +504,13 @@ export function normalizePastItemToManualDraft(
     unit: 'unité',
     ref_basis: 'per_unit',
     is_exact: item.is_exact,
+    sugar_source,
     macros: scaleMacros(rawMacros, 1 / qty),
   };
 }
 
 /**
- * Updates a draft item's name, quantity, unit, exactness, and 8 macros,
+ * Updates a draft item's name, quantity, unit, exactness, sugar_source, and 8 macros,
  * resetting baseQuantity & baseMacros so subsequent quick quantity edits
  * scale accurately without loss.
  */
@@ -443,6 +520,7 @@ export function applyManualMacroEdit<
     quantity: number;
     unit: string;
     is_exact: boolean;
+    sugar_source?: SugarSource;
     baseQuantity: number;
     baseMacros: Macros;
   } & Macros,
@@ -453,6 +531,7 @@ export function applyManualMacroEdit<
     quantity: number;
     unit: T['unit'];
     is_exact: boolean;
+    sugar_source?: SugarSource;
   } & Macros,
 ): T {
   const safeQty = Number.isFinite(edited.quantity) && edited.quantity >= 0 ? edited.quantity : 0;
@@ -463,6 +542,7 @@ export function applyManualMacroEdit<
     quantity: safeQty,
     unit: edited.unit,
     is_exact: edited.is_exact,
+    sugar_source: normalizeSugarSource(edited.sugar_source ?? item.sugar_source),
     ...macros,
     baseQuantity: safeQty > 0 ? safeQty : 1,
     baseMacros: safeQty > 0 ? macros : { ...ZERO_MACROS },

@@ -22,14 +22,17 @@ import type {
   RecipeSourceType,
   RecipeWithItems,
   RefBasis,
+  SugarSource,
   WeightLog,
 } from '@/types';
 import { DEFAULT_ACTIVITY_FACTOR, STORAGE_KEYS } from './constants';
 import { getTodayLocalDate } from './dates';
 import {
+  computeAddedSugars,
   computeFoodCascadeMacros,
   extractMacros,
   generateClientId,
+  normalizeSugarSource,
   roundMacro,
   roundSalt,
 } from './nutrition';
@@ -44,6 +47,7 @@ export interface FoodInput extends Macros {
   food_type: FoodType;
   categories: string[];
   ref_basis: RefBasis;
+  sugar_source?: SugarSource;
 }
 
 export interface RecipeInput {
@@ -63,6 +67,7 @@ export interface RecipeItemInput extends Macros {
   quantity: number;
   unit: string;
   is_exact: boolean;
+  sugar_source?: SugarSource;
 }
 
 export interface MealInput {
@@ -81,6 +86,7 @@ export interface MealItemInput extends Macros {
   quantity: number;
   unit: ItemUnit;
   is_exact: boolean;
+  sugar_source?: SugarSource;
 }
 
 // =============================================================================
@@ -170,11 +176,21 @@ function readLocalDb(): LocalDatabase {
               normalizeProfile(p as unknown as Record<string, unknown>),
             )
           : initial.profiles,
-      foods: Array.isArray(parsed.foods) ? parsed.foods : [],
+      foods: Array.isArray(parsed.foods)
+        ? parsed.foods.map((f) => normalizeFood(f as unknown as Record<string, unknown>))
+        : [],
       recipes: Array.isArray(parsed.recipes) ? parsed.recipes : [],
-      recipe_items: Array.isArray(parsed.recipe_items) ? parsed.recipe_items : [],
+      recipe_items: Array.isArray(parsed.recipe_items)
+        ? parsed.recipe_items.map((it) =>
+            normalizeRecipeItem(it as unknown as Record<string, unknown>),
+          )
+        : [],
       meals: Array.isArray(parsed.meals) ? parsed.meals : [],
-      meal_items: Array.isArray(parsed.meal_items) ? parsed.meal_items : [],
+      meal_items: Array.isArray(parsed.meal_items)
+        ? parsed.meal_items.map((it) =>
+            normalizeMealItem(it as unknown as Record<string, unknown>),
+          )
+        : [],
       weight_logs: Array.isArray(parsed.weight_logs) ? parsed.weight_logs : [],
       quest_day_settings: Array.isArray(parsed.quest_day_settings)
         ? parsed.quest_day_settings
@@ -262,6 +278,7 @@ function normalizeFood(row: Record<string, unknown>): Food {
     food_type: row.food_type === 'drink' ? 'drink' : 'solid',
     categories: Array.isArray(row.categories) ? row.categories.map(String) : [],
     ref_basis: row.ref_basis === 'per_unit' ? 'per_unit' : 'per_100',
+    sugar_source: normalizeSugarSource(row.sugar_source),
     ...extractMacros(row as Partial<Macros>),
     created_at: row.created_at ? String(row.created_at) : new Date().toISOString(),
   };
@@ -281,6 +298,7 @@ function normalizeRecipeItem(row: Record<string, unknown>): RecipeItem {
     quantity: Number(row.quantity) || 0,
     unit: String(row.unit ?? 'g'),
     is_exact: row.is_exact !== false,
+    sugar_source: normalizeSugarSource(row.sugar_source),
     ...extractMacros(row as Partial<Macros>),
   };
 }
@@ -318,6 +336,7 @@ function normalizeMealItem(row: Record<string, unknown>): MealItem {
     quantity: Number(row.quantity) || 0,
     unit,
     is_exact: row.is_exact !== false,
+    sugar_source: normalizeSugarSource(row.sugar_source),
     ...extractMacros(row as Partial<Macros>),
   };
 }
@@ -418,6 +437,7 @@ export async function createFood(input: FoodInput): Promise<Food> {
       food_type: input.food_type,
       categories: input.categories,
       ref_basis: input.ref_basis,
+      sugar_source: normalizeSugarSource(input.sugar_source),
       ...extractMacros(input),
       created_at: new Date().toISOString(),
     };
@@ -432,6 +452,7 @@ export async function createFood(input: FoodInput): Promise<Food> {
       food_type: input.food_type,
       categories: input.categories,
       ref_basis: input.ref_basis,
+      sugar_source: normalizeSugarSource(input.sugar_source),
       ...extractMacros(input),
     })
     .select('*')
@@ -534,7 +555,12 @@ export async function updateFoodWithOptions(
           return it;
         }
         updatedCount += 1;
-        return { ...it, name: updatedFood.name, ...result.macros };
+        return {
+          ...it,
+          name: updatedFood.name,
+          sugar_source: updatedFood.sugar_source,
+          ...result.macros,
+        };
       });
     }
 
@@ -547,7 +573,12 @@ export async function updateFoodWithOptions(
           return it;
         }
         updatedCount += 1;
-        return { ...it, name: updatedFood.name, ...result.macros };
+        return {
+          ...it,
+          name: updatedFood.name,
+          sugar_source: updatedFood.sugar_source,
+          ...result.macros,
+        };
       });
     }
 
@@ -577,7 +608,11 @@ export async function updateFoodWithOptions(
       }
       const { error: uErr } = await sb
         .from('meal_items')
-        .update({ name: updatedFood.name, ...result.macros })
+        .update({
+          name: updatedFood.name,
+          sugar_source: updatedFood.sugar_source,
+          ...result.macros,
+        })
         .eq('id', String(r.id));
       if (uErr) throw uErr;
       updatedCount += 1;
@@ -604,7 +639,11 @@ export async function updateFoodWithOptions(
       }
       const { error: uErr } = await sb
         .from('recipe_items')
-        .update({ name: updatedFood.name, ...result.macros })
+        .update({
+          name: updatedFood.name,
+          sugar_source: updatedFood.sugar_source,
+          ...result.macros,
+        })
         .eq('id', String(r.id));
       if (uErr) throw uErr;
       updatedCount += 1;
@@ -686,6 +725,7 @@ export async function createRecipe(
       quantity: it.quantity,
       unit: it.unit,
       is_exact: it.is_exact,
+      sugar_source: normalizeSugarSource(it.sugar_source),
       ...extractMacros(it),
     }));
     db.recipes.push(newRecipe);
@@ -725,6 +765,7 @@ export async function createRecipe(
           quantity: it.quantity,
           unit: it.unit,
           is_exact: it.is_exact,
+          sugar_source: normalizeSugarSource(it.sugar_source),
           ...extractMacros(it),
         })),
       )
@@ -774,6 +815,7 @@ export async function updateRecipe(
       quantity: it.quantity,
       unit: it.unit,
       is_exact: it.is_exact,
+      sugar_source: normalizeSugarSource(it.sugar_source),
       ...extractMacros(it),
     }));
     db.recipe_items.push(...newItems);
@@ -815,6 +857,7 @@ export async function updateRecipe(
           quantity: it.quantity,
           unit: it.unit,
           is_exact: it.is_exact,
+          sugar_source: normalizeSugarSource(it.sugar_source),
           ...extractMacros(it),
         })),
       )
@@ -849,6 +892,7 @@ export async function duplicateRecipe(source: RecipeWithItems): Promise<RecipeWi
       quantity: it.quantity,
       unit: it.unit,
       is_exact: it.is_exact,
+      sugar_source: normalizeSugarSource(it.sugar_source),
       ...extractMacros(it),
     })),
   );
@@ -962,6 +1006,7 @@ export async function createMeal(
       quantity: it.quantity,
       unit: it.unit,
       is_exact: it.is_exact,
+      sugar_source: normalizeSugarSource(it.sugar_source),
       ...extractMacros(it),
     }));
     db.meals.push(newMeal);
@@ -999,6 +1044,7 @@ export async function createMeal(
           quantity: it.quantity,
           unit: it.unit,
           is_exact: it.is_exact,
+          sugar_source: normalizeSugarSource(it.sugar_source),
           ...extractMacros(it),
         })),
       )
@@ -1044,6 +1090,7 @@ export async function updateMeal(
       quantity: it.quantity,
       unit: it.unit,
       is_exact: it.is_exact,
+      sugar_source: normalizeSugarSource(it.sugar_source),
       ...extractMacros(it),
     }));
     db.meal_items.push(...newItems);
@@ -1082,6 +1129,7 @@ export async function updateMeal(
           quantity: it.quantity,
           unit: it.unit,
           is_exact: it.is_exact,
+          sugar_source: normalizeSugarSource(it.sugar_source),
           ...extractMacros(it),
         })),
       )
@@ -1134,6 +1182,7 @@ export async function copyMeal(
       quantity: it.quantity,
       unit: it.unit,
       is_exact: it.is_exact,
+      sugar_source: normalizeSugarSource(it.sugar_source),
       ...extractMacros(it),
     })),
   );
@@ -1177,6 +1226,7 @@ export async function searchPastMealItems(
         quantity: it.quantity,
         unit: it.unit,
         is_exact: it.is_exact,
+        sugar_source: normalizeSugarSource(it.sugar_source),
         ...extractMacros(it),
       });
     }
@@ -1218,6 +1268,7 @@ export async function searchPastMealItems(
       quantity: Number(row.quantity) || 0,
       unit,
       is_exact: row.is_exact !== false,
+      sugar_source: normalizeSugarSource(row.sugar_source),
       ...extractMacros(row as Partial<Macros>),
     };
   });
@@ -1307,6 +1358,7 @@ export async function getDailyMacros(
       {
         mealIds: Set<string>;
         hasEstimation: boolean;
+        addedSugars: number;
         macros: Macros;
       }
     >();
@@ -1327,6 +1379,7 @@ export async function getDailyMacros(
       const entry = map.get(meal.local_date) ?? {
         mealIds: new Set<string>(),
         hasEstimation: false,
+        addedSugars: 0,
         macros: {
           protein: 0,
           calories: 0,
@@ -1342,10 +1395,13 @@ export async function getDailyMacros(
       if (!meal.is_exact || !it.is_exact) {
         entry.hasEstimation = true;
       }
+      const itemSugars = Number(it.sugars) || 0;
+      const itemSource = normalizeSugarSource(it.sugar_source);
       entry.macros.calories += Number(it.calories) || 0;
       entry.macros.protein += Number(it.protein) || 0;
       entry.macros.carbs += Number(it.carbs) || 0;
-      entry.macros.sugars += Number(it.sugars) || 0;
+      entry.macros.sugars += itemSugars;
+      entry.addedSugars += computeAddedSugars(itemSugars, itemSource);
       entry.macros.fat += Number(it.fat) || 0;
       entry.macros.saturated_fat += Number(it.saturated_fat) || 0;
       entry.macros.fiber += Number(it.fiber) || 0;
@@ -1363,6 +1419,7 @@ export async function getDailyMacros(
         protein: roundMacro(v.macros.protein, 1),
         carbs: roundMacro(v.macros.carbs, 1),
         sugars: roundMacro(v.macros.sugars, 1),
+        added_sugars: roundMacro(v.addedSugars, 1),
         fat: roundMacro(v.macros.fat, 1),
         saturated_fat: roundMacro(v.macros.saturated_fat, 1),
         fiber: roundMacro(v.macros.fiber, 1),
@@ -1384,6 +1441,12 @@ export async function getDailyMacros(
     protein: roundMacro(Number(row.protein) || 0, 1),
     carbs: roundMacro(Number(row.carbs) || 0, 1),
     sugars: roundMacro(Number(row.sugars) || 0, 1),
+    added_sugars: roundMacro(
+      row.added_sugars !== undefined && row.added_sugars !== null
+        ? Number(row.added_sugars) || 0
+        : Number(row.sugars) || 0,
+      1,
+    ),
     fat: roundMacro(Number(row.fat) || 0, 1),
     saturated_fat: roundMacro(Number(row.saturated_fat) || 0, 1),
     fiber: roundMacro(Number(row.fiber) || 0, 1),
@@ -1676,11 +1739,15 @@ export function validateBackupPayload(raw: unknown): BackupPayload {
     profiles: (obj.profiles as Record<string, unknown>[]).map((p) =>
       normalizeProfile(p),
     ),
-    foods: obj.foods as Food[],
+    foods: (obj.foods as Record<string, unknown>[]).map((f) => normalizeFood(f)),
     recipes: obj.recipes as Recipe[],
-    recipe_items: obj.recipe_items as RecipeItem[],
+    recipe_items: (obj.recipe_items as Record<string, unknown>[]).map((it) =>
+      normalizeRecipeItem(it),
+    ),
     meals: obj.meals as Meal[],
-    meal_items: obj.meal_items as MealItem[],
+    meal_items: (obj.meal_items as Record<string, unknown>[]).map((it) =>
+      normalizeMealItem(it),
+    ),
     weight_logs: obj.weight_logs as WeightLog[],
     quest_day_settings: obj.quest_day_settings as QuestDaySetting[],
   };

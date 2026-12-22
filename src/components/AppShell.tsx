@@ -501,6 +501,7 @@ export function AppShell() {
         quantity: it.quantity,
         unit: it.unit,
         is_exact: it.is_exact,
+        sugar_source: it.sugar_source,
         ...macros,
         baseQuantity: it.baseQuantity,
         baseMacros: it.baseMacros,

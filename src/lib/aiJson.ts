@@ -1,21 +1,23 @@
-import type { FoodCategory, FoodType, Macros, RefBasis } from '@/types';
+import type { FoodCategory, FoodType, Macros, RefBasis, SugarSource } from '@/types';
 import { FOOD_CATEGORIES } from './constants';
-import { roundMacro, roundSalt } from './nutrition';
+import { normalizeSugarSource, roundMacro, roundSalt } from './nutrition';
 
 export interface ParsedAiFoodData extends Macros {
   name: string;
   food_type: FoodType;
   ref_basis: RefBasis;
+  sugar_source: SugarSource;
   categories: FoodCategory[];
 }
 
 export const AI_FOOD_JSON_PROMPT = `Tu es un assistant nutritionnel précis.
-Retourne UNIQUEMENT un objet JSON valide (aucun texte avant ou après, pas de commentaires, pas de bloc markdown) avec EXACTEMENT ces 12 clés :
+Retourne UNIQUEMENT un objet JSON valide (aucun texte avant ou après, pas de commentaires, pas de bloc markdown) avec EXACTEMENT ces 13 clés :
 
 {
   "name": "Nom clair de l'aliment",
   "food_type": "solid",
   "ref_basis": "per_100",
+  "sugar_source": "added",
   "categories": ["Protéiné"],
   "protein": 0,
   "calories": 0,
@@ -30,9 +32,13 @@ Retourne UNIQUEMENT un objet JSON valide (aucun texte avant ou après, pas de co
 Règles strictes :
 - food_type : "solid" (aliment solide) ou "drink" (boisson)
 - ref_basis : "per_100" (valeurs pour 100g/100ml) ou "per_unit" (valeurs pour 1 unité)
+- sugar_source : origine des sucres parmi :
+  - "natural" : 0 % ajouté (fruit entier, légume, lait ou yogourt nature sans sucre ajouté)
+  - "mixed" : 50 % ajouté (ex. yogourt aux fruits, muesli, plat préparé contenant sucres naturels et ajoutés)
+  - "added" : 100 % ajouté (soda, bonbon, biscuit, confiture, sucre, produit sucré/transformé)
 - categories : sous-ensemble de ["Protéiné", "Plaisir Solide", "Plaisir Boisson", "Repas"]
 - Tous les nombres sont des nombres décimaux (point décimal), >= 0, en grammes sauf calories (kcal).
-- N'ajoute AUCUNE autre clé que celles listées ci-dessus (uniquement ces 8 macronutriments).
+- N'ajoute AUCUNE autre clé que celles listées ci-dessus (uniquement ces 8 macronutriments + sugar_source).
 
 Aliment à analyser : `;
 
@@ -79,6 +85,8 @@ export function parseAiFoodJson(
   const name = typeof obj.name === 'string' ? obj.name.trim() : '';
   const food_type: FoodType = obj.food_type === 'drink' ? 'drink' : 'solid';
   const ref_basis: RefBasis = obj.ref_basis === 'per_unit' ? 'per_unit' : 'per_100';
+  // Backwards-compatible with older 12-key JSON without sugar_source (defaults to 'added')
+  const sugar_source: SugarSource = normalizeSugarSource(obj.sugar_source);
 
   const allowedSet = new Set<string>(FOOD_CATEGORIES);
   const categories: FoodCategory[] = Array.isArray(obj.categories)
@@ -125,6 +133,7 @@ export function parseAiFoodJson(
       name,
       food_type,
       ref_basis,
+      sugar_source,
       categories,
       protein: macroValues.protein ?? 0,
       calories: macroValues.calories ?? 0,

@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS public.foods (
   food_type TEXT NOT NULL DEFAULT 'solid' CHECK (food_type IN ('solid', 'drink')),
   categories TEXT[] NOT NULL DEFAULT '{}',
   ref_basis TEXT NOT NULL DEFAULT 'per_100' CHECK (ref_basis IN ('per_100', 'per_unit')),
+  sugar_source TEXT NOT NULL DEFAULT 'added' CHECK (sugar_source IN ('natural', 'mixed', 'added')),
   protein NUMERIC NOT NULL DEFAULT 0,
   calories NUMERIC NOT NULL DEFAULT 0,
   carbs NUMERIC NOT NULL DEFAULT 0,
@@ -75,6 +76,7 @@ CREATE TABLE IF NOT EXISTS public.recipe_items (
   quantity NUMERIC NOT NULL,
   unit TEXT NOT NULL,
   is_exact BOOLEAN NOT NULL DEFAULT true,
+  sugar_source TEXT NOT NULL DEFAULT 'added' CHECK (sugar_source IN ('natural', 'mixed', 'added')),
   protein NUMERIC NOT NULL DEFAULT 0,
   calories NUMERIC NOT NULL DEFAULT 0,
   carbs NUMERIC NOT NULL DEFAULT 0,
@@ -108,6 +110,7 @@ CREATE TABLE IF NOT EXISTS public.meal_items (
   quantity NUMERIC NOT NULL,
   unit TEXT NOT NULL CHECK (unit IN ('g', 'ml', 'unité', 'portion')),
   is_exact BOOLEAN NOT NULL DEFAULT true,
+  sugar_source TEXT NOT NULL DEFAULT 'added' CHECK (sugar_source IN ('natural', 'mixed', 'added')),
   protein NUMERIC NOT NULL DEFAULT 0,
   calories NUMERIC NOT NULL DEFAULT 0,
   carbs NUMERIC NOT NULL DEFAULT 0,
@@ -192,6 +195,8 @@ $$;
 
 -- RPC 2 : Recherche rapide dans les entrées passées (sélecteur Historique, strictement par profil)
 -- Déduplique par (LOWER(TRIM(name)), unit, ROUND(calories, 1), ROUND(protein, 1)) en gardant la date la plus récente.
+DROP FUNCTION IF EXISTS public.search_past_meal_items(UUID, TEXT, INT);
+
 CREATE OR REPLACE FUNCTION public.search_past_meal_items(
   p_profile_id UUID,
   p_query TEXT DEFAULT '',
@@ -210,6 +215,7 @@ RETURNS TABLE (
   quantity NUMERIC,
   unit TEXT,
   is_exact BOOLEAN,
+  sugar_source TEXT,
   protein NUMERIC,
   calories NUMERIC,
   carbs NUMERIC,
@@ -241,6 +247,7 @@ AS $$
       mi.quantity,
       mi.unit,
       mi.is_exact,
+      mi.sugar_source,
       mi.protein,
       mi.calories,
       mi.carbs,
@@ -270,8 +277,10 @@ AS $$
   LIMIT LEAST(GREATEST(COALESCE(p_limit, 50), 1), 100);
 $$;
 
--- RPC 3 : Agrégation journalière des 8 macronutriments pour le Module 3 (Tendances)
+-- RPC 3 : Agrégation journalière des 8 macronutriments + added_sugars dérivé (Module 3 Tendances)
 -- Un repas vide (sans aucun meal_items) est strictement exclu.
+DROP FUNCTION IF EXISTS public.get_daily_macros(UUID, DATE, DATE);
+
 CREATE OR REPLACE FUNCTION public.get_daily_macros(
   p_profile_id UUID,
   p_start_date DATE,
@@ -285,6 +294,7 @@ RETURNS TABLE(
   protein NUMERIC,
   carbs NUMERIC,
   sugars NUMERIC,
+  added_sugars NUMERIC,
   fat NUMERIC,
   saturated_fat NUMERIC,
   fiber NUMERIC,
@@ -301,6 +311,16 @@ AS $$
     COALESCE(SUM(mi.protein), 0)::NUMERIC AS protein,
     COALESCE(SUM(mi.carbs), 0)::NUMERIC AS carbs,
     COALESCE(SUM(mi.sugars), 0)::NUMERIC AS sugars,
+    COALESCE(
+      SUM(
+        mi.sugars * CASE mi.sugar_source
+          WHEN 'natural' THEN 0
+          WHEN 'mixed' THEN 0.5
+          ELSE 1
+        END
+      ),
+      0
+    )::NUMERIC AS added_sugars,
     COALESCE(SUM(mi.fat), 0)::NUMERIC AS fat,
     COALESCE(SUM(mi.saturated_fat), 0)::NUMERIC AS saturated_fat,
     COALESCE(SUM(mi.fiber), 0)::NUMERIC AS fiber,

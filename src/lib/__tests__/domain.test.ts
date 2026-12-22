@@ -12,12 +12,14 @@ import {
   applyManualMacroEdit,
   buildMealItemsFromRecipe,
   calculateProRataMacros,
+  computeAddedSugars,
   computeFoodCascadeMacros,
   computeRecipeStats,
   filterAndSortFoods,
   normalizePastItemToManualDraft,
   parseDecimalInput,
   rescaleItemMacros,
+  sumAddedSugars,
 } from '../nutrition';
 import { AI_FOOD_JSON_PROMPT, parseAiFoodJson } from '../aiJson';
 import {
@@ -136,6 +138,7 @@ describe('nutrition', () => {
           quantity: 200,
           unit: 'g',
           is_exact: true,
+          sugar_source: 'natural',
           protein: 6,
           calories: 260,
           carbs: 56,
@@ -155,6 +158,7 @@ describe('nutrition', () => {
           quantity: 100,
           unit: 'g',
           is_exact: false,
+          sugar_source: 'added',
           protein: 4,
           calories: 140,
           carbs: 10,
@@ -206,6 +210,7 @@ describe('nutrition', () => {
         food_type: 'solid',
         categories: ['Protéiné'],
         ref_basis: 'per_100',
+        sugar_source: 'natural',
         protein: 10,
         calories: 60,
         carbs: 4,
@@ -222,6 +227,7 @@ describe('nutrition', () => {
         food_type: 'solid',
         categories: ['Plaisir Solide'],
         ref_basis: 'per_100',
+        sugar_source: 'natural',
         protein: 21,
         calories: 579,
         carbs: 22,
@@ -238,6 +244,7 @@ describe('nutrition', () => {
         food_type: 'drink',
         categories: ['Plaisir Boisson'],
         ref_basis: 'per_100',
+        sugar_source: 'added',
         protein: 2,
         calories: 120,
         carbs: 18,
@@ -317,14 +324,24 @@ describe('nutrition', () => {
 });
 
 describe('aiJson', () => {
-  it('prompt strictly targets only 8 macronutrients', () => {
+  it('prompt strictly targets only 8 macronutrients plus sugar_source', () => {
     assert.match(AI_FOOD_JSON_PROMPT, /protein/);
     assert.match(AI_FOOD_JSON_PROMPT, /saturated_fat/);
     assert.match(AI_FOOD_JSON_PROMPT, /salt/);
+    assert.match(AI_FOOD_JSON_PROMPT, /sugar_source/);
     assert.doesNotMatch(AI_FOOD_JSON_PROMPT, /vitamin|iron|calcium|magnesium|zinc/i);
   });
 
-  it('parses valid JSON inside markdown fences', () => {
+  it('parses valid JSON inside markdown fences with and without sugar_source', () => {
+    const withSource = '```json\n{"name":"Pomme","food_type":"solid","ref_basis":"per_100","sugar_source":"natural","categories":["Plaisir Solide"],"protein":0.3,"calories":52,"carbs":14,"sugars":10,"fat":0.2,"saturated_fat":0,"fiber":2.4,"salt":0}\n```';
+    const res1 = parseAiFoodJson(withSource);
+    assert.equal(res1.ok, true);
+    if (res1.ok) {
+      assert.equal(res1.data.sugar_source, 'natural');
+      assert.equal(res1.data.sugars, 10);
+    }
+
+    // Legacy 12-key JSON without sugar_source -> defaults to 'added'
     const raw = '```json\n{"name":"Skyr","food_type":"solid","ref_basis":"per_100","categories":["Protéiné"],"protein":11,"calories":63,"carbs":4,"sugars":4,"fat":0.2,"saturated_fat":0.1,"fiber":0,"salt":0.1}\n```';
     const result = parseAiFoodJson(raw);
     assert.equal(result.ok, true);
@@ -332,6 +349,7 @@ describe('aiJson', () => {
       assert.equal(result.data.name, 'Skyr');
       assert.equal(result.data.protein, 11);
       assert.equal(result.data.calories, 63);
+      assert.equal(result.data.sugar_source, 'added');
     }
   });
 
@@ -818,6 +836,8 @@ describe('stats (Module 3 Tendances)', () => {
     protein: number,
     meal_count = 2,
     has_estimation = false,
+    sugars = 30,
+    added_sugars = 15,
   ): DailyMacroRow => ({
     local_date,
     meal_count,
@@ -825,7 +845,8 @@ describe('stats (Module 3 Tendances)', () => {
     calories,
     protein,
     carbs: 200,
-    sugars: 30,
+    sugars,
+    added_sugars,
     fat: 60,
     saturated_fat: 15,
     fiber: 25,
@@ -986,7 +1007,8 @@ describe('stats (Module 3 Tendances)', () => {
       calories: { min: null, max: 2340 },
       protein: { min: 80, max: null },
       carbs: { min: 200, max: 300 },
-      sugars: { min: null, max: 50 },
+      sugars: { min: null, max: null },
+      added_sugars: { min: null, max: 50 },
       fat: { min: 50, max: 90 },
       saturated_fat: { min: null, max: 25 },
       fiber: { min: 25, max: null },
@@ -997,10 +1019,37 @@ describe('stats (Module 3 Tendances)', () => {
     assert.equal(rawRes.data[0].plotted.calories, 2000);
     assert.equal(rawRes.referenceLine?.y, 2340);
 
+    const addedSugarRes = buildMacroChartSeries(buckets, ['added_sugars'], targets);
+    assert.equal(addedSugarRes.mode, 'raw');
+    assert.equal(addedSugarRes.data[0].raw.sugars, 30);
+    assert.equal(addedSugarRes.data[0].raw.added_sugars, 15);
+    assert.equal(addedSugarRes.referenceLine?.y, 50);
+
     const normRes = buildMacroChartSeries(buckets, ['calories', 'carbs'], targets);
     assert.equal(normRes.mode, 'normalized');
     assert.deepEqual(normRes.referenceBand, { y1: 80, y2: 120 });
     assert.equal(normRes.data[0].raw.calories, 2000); // true value preserved for tooltip
     assert.equal(normRes.data[0].plotted.carbs, 80);  // 200 === min -> 80
+  });
+});
+
+describe('sugar_source & computeAddedSugars', () => {
+  it('applies natural = 0%, mixed = 50%, added = 100%, and safe fallback', () => {
+    assert.equal(computeAddedSugars(12, 'natural'), 0);
+    assert.equal(computeAddedSugars(12, 'mixed'), 6);
+    assert.equal(computeAddedSugars(12, 'added'), 12);
+    assert.equal(computeAddedSugars(10, null), 10);
+    assert.equal(computeAddedSugars(10, undefined), 10);
+    assert.equal(computeAddedSugars(-5, 'added'), 0);
+    assert.equal(computeAddedSugars(Number.NaN, 'mixed'), 0);
+  });
+
+  it('sums estimated added sugars accurately across mixed sources', () => {
+    const total = sumAddedSugars([
+      { sugars: 15, sugar_source: 'natural' }, // 0
+      { sugars: 12, sugar_source: 'mixed' },   // 6
+      { sugars: 10, sugar_source: 'added' },   // 10
+    ]);
+    assert.equal(total, 16);
   });
 });

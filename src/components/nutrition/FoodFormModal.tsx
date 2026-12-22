@@ -8,9 +8,10 @@ import type {
   FoodUpdateOptions,
   MacroKey,
   RefBasis,
+  SugarSource,
 } from '@/types';
 import { FOOD_CATEGORIES } from '@/lib/constants';
-import { parseDecimalInput } from '@/lib/nutrition';
+import { normalizeSugarSource, parseDecimalInput } from '@/lib/nutrition';
 import { getFoodLinkedCounts, type FoodInput } from '@/lib/dataStore';
 import type { ParsedAiFoodData } from '@/lib/aiJson';
 import {
@@ -18,6 +19,7 @@ import {
   MacroInputsGrid,
   type MacroInputStrings,
 } from '@/components/MacroInputsGrid';
+import { SugarSourceSelector } from '@/components/SugarSourceSelector';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 
 interface FoodFormModalProps {
@@ -54,6 +56,7 @@ export function FoodFormModal({
   const [name, setName] = useState('');
   const [foodType, setFoodType] = useState<FoodType>('solid');
   const [refBasis, setRefBasis] = useState<RefBasis>('per_100');
+  const [sugarSource, setSugarSource] = useState<SugarSource>('added');
   const [categories, setCategories] = useState<string[]>([]);
   const [macros, setMacros] = useState<MacroInputStrings>({
     ...EMPTY_MACRO_STRINGS,
@@ -79,6 +82,7 @@ export function FoodFormModal({
       setName(initialAiData.name ?? '');
       setFoodType(initialAiData.food_type);
       setRefBasis(initialAiData.ref_basis);
+      setSugarSource(normalizeSugarSource(initialAiData.sugar_source));
       setCategories([...initialAiData.categories]);
       setMacros({
         protein: String(initialAiData.protein),
@@ -101,6 +105,7 @@ export function FoodFormModal({
       );
       setFoodType(initialFood.food_type);
       setRefBasis(initialFood.ref_basis);
+      setSugarSource(normalizeSugarSource(initialFood.sugar_source));
       setCategories([...initialFood.categories]);
       setMacros({
         protein: String(initialFood.protein ?? 0),
@@ -118,6 +123,7 @@ export function FoodFormModal({
     setName('');
     setFoodType('solid');
     setRefBasis('per_100');
+    setSugarSource('added');
     setCategories([]);
     setMacros({ ...EMPTY_MACRO_STRINGS });
   }, [open, mode, initialFood, initialAiData, duplicateNameSuffix]);
@@ -156,6 +162,7 @@ export function FoodFormModal({
     if (data.name) setName(data.name);
     setFoodType(data.food_type);
     setRefBasis(data.ref_basis);
+    setSugarSource(normalizeSugarSource(data.sugar_source));
     if (data.categories.length > 0) setCategories(data.categories);
     setMacros({
       protein: String(data.protein),
@@ -179,6 +186,7 @@ export function FoodFormModal({
       name: name.trim(),
       food_type: foodType,
       ref_basis: refBasis,
+      sugar_source: sugarSource,
       categories,
       protein: parseDecimalInput(macros.protein),
       calories: parseDecimalInput(macros.calories),
@@ -341,6 +349,8 @@ export function FoodFormModal({
               refBasis === 'per_100' ? 'pour 100g / 100ml' : 'par 1 unité'
             }
           />
+
+          <SugarSourceSelector value={sugarSource} onChange={setSugarSource} />
 
           {mode === 'edit' && (
             <div className="space-y-2">

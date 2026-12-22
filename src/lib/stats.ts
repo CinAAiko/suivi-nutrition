@@ -4,6 +4,7 @@ import type {
   Profile,
   QuestDaySetting,
   TrendsScale,
+  TrendSeriesKey,
   WeightLog,
 } from '@/types';
 import { KCAL_PER_KG } from './constants';
@@ -23,8 +24,20 @@ export const TREND_MACRO_ORDER: readonly MacroKey[] = [
   'salt',
 ] as const;
 
+export const TREND_SERIES_ORDER: readonly TrendSeriesKey[] = [
+  'calories',
+  'protein',
+  'carbs',
+  'sugars',
+  'added_sugars',
+  'fat',
+  'saturated_fat',
+  'fiber',
+  'salt',
+] as const;
+
 export interface TrendMacroMeta {
-  key: MacroKey;
+  key: TrendSeriesKey;
   label: string;
   shortLabel: string;
   unit: string;
@@ -32,7 +45,7 @@ export interface TrendMacroMeta {
   decimals: number;
 }
 
-export const TREND_MACRO_META: Record<MacroKey, TrendMacroMeta> = {
+export const TREND_MACRO_META: Record<TrendSeriesKey, TrendMacroMeta> = {
   calories: {
     key: 'calories',
     label: 'Calories',
@@ -59,8 +72,16 @@ export const TREND_MACRO_META: Record<MacroKey, TrendMacroMeta> = {
   },
   sugars: {
     key: 'sugars',
-    label: 'dont Sucres',
-    shortLabel: 'Sucres',
+    label: 'Sucres totaux',
+    shortLabel: 'Sucres tot.',
+    unit: 'g',
+    color: '#fb7185',
+    decimals: 1,
+  },
+  added_sugars: {
+    key: 'added_sugars',
+    label: 'Sucres ajoutés (est.)',
+    shortLabel: 'Sucres aj.',
     unit: 'g',
     color: '#f43f5e',
     decimals: 1,
@@ -110,7 +131,7 @@ export interface TrendsBucket {
   hasEstimation: boolean;
   deficitTotal: number | null;
   deficitAvg: number | null;
-  macros: Record<MacroKey, number | null>;
+  macros: Record<TrendSeriesKey, number | null>;
   weightKg: number | null;
 }
 
@@ -211,7 +232,7 @@ function formatMonthTooltipLabel(monthKey: string): string {
   }).format(dt);
 }
 
-function roundForMacro(key: MacroKey, value: number): number {
+function roundForMacro(key: TrendSeriesKey, value: number): number {
   if (key === 'calories') return roundMacro(value, 0);
   if (key === 'salt') return roundSalt(value);
   return roundMacro(value, 1);
@@ -247,7 +268,7 @@ interface InternalDayRecord {
   hasEstimation: boolean;
   socleKcal: number | null;
   deficitKcal: number | null;
-  macros: Record<MacroKey, number> | null;
+  macros: Record<TrendSeriesKey, number> | null;
   latestWeightOnDay: number | null;
 }
 
@@ -328,6 +349,10 @@ function buildDailyRecords({
         protein: Number(row.protein) || 0,
         carbs: Number(row.carbs) || 0,
         sugars: Number(row.sugars) || 0,
+        added_sugars:
+          row.added_sugars !== undefined && row.added_sugars !== null
+            ? Number(row.added_sugars) || 0
+            : Number(row.sugars) || 0,
         fat: Number(row.fat) || 0,
         saturated_fat: Number(row.saturated_fat) || 0,
         fiber: Number(row.fiber) || 0,
@@ -338,12 +363,13 @@ function buildDailyRecords({
   });
 }
 
-function createEmptyMacroTotals(): Record<MacroKey, number> {
+function createEmptyMacroTotals(): Record<TrendSeriesKey, number> {
   return {
     calories: 0,
     protein: 0,
     carbs: 0,
     sugars: 0,
+    added_sugars: 0,
     fat: 0,
     saturated_fat: 0,
     fiber: 0,
@@ -351,12 +377,13 @@ function createEmptyMacroTotals(): Record<MacroKey, number> {
   };
 }
 
-function createNullMacros(): Record<MacroKey, number | null> {
+function createNullMacros(): Record<TrendSeriesKey, number | null> {
   return {
     calories: null,
     protein: null,
     carbs: null,
     sugars: null,
+    added_sugars: null,
     fat: null,
     saturated_fat: null,
     fiber: null,
@@ -376,6 +403,7 @@ export function buildTrendsSeries(input: BuildTrendsSeriesInput): TrendsBucket[]
             protein: roundForMacro('protein', day.macros.protein),
             carbs: roundForMacro('carbs', day.macros.carbs),
             sugars: roundForMacro('sugars', day.macros.sugars),
+            added_sugars: roundForMacro('added_sugars', day.macros.added_sugars),
             fat: roundForMacro('fat', day.macros.fat),
             saturated_fat: roundForMacro('saturated_fat', day.macros.saturated_fat),
             fiber: roundForMacro('fiber', day.macros.fiber),
@@ -410,7 +438,7 @@ export function buildTrendsSeries(input: BuildTrendsSeriesInput): TrendsBucket[]
     deficitSum: number;
     deficitCount: number;
     hasEstimation: boolean;
-    macroSums: Record<MacroKey, number>;
+    macroSums: Record<TrendSeriesKey, number>;
     latestWeightKg: number | null;
     latestWeightDate: string;
   }
@@ -459,7 +487,7 @@ export function buildTrendsSeries(input: BuildTrendsSeriesInput): TrendsBucket[]
       acc.deficitCount += 1;
     }
 
-    for (const mKey of TREND_MACRO_ORDER) {
+    for (const mKey of TREND_SERIES_ORDER) {
       acc.macroSums[mKey] += day.macros[mKey];
     }
   }
@@ -472,6 +500,10 @@ export function buildTrendsSeries(input: BuildTrendsSeriesInput): TrendsBucket[]
             protein: roundForMacro('protein', acc.macroSums.protein / acc.countedDays),
             carbs: roundForMacro('carbs', acc.macroSums.carbs / acc.countedDays),
             sugars: roundForMacro('sugars', acc.macroSums.sugars / acc.countedDays),
+            added_sugars: roundForMacro(
+              'added_sugars',
+              acc.macroSums.added_sugars / acc.countedDays,
+            ),
             fat: roundForMacro('fat', acc.macroSums.fat / acc.countedDays),
             saturated_fat: roundForMacro(
               'saturated_fat',
@@ -632,8 +664,8 @@ export interface MacroChartDatum {
   totalDays: number;
   hasEstimation: boolean;
   weightKg: number | null;
-  raw: Record<MacroKey, number | null>;
-  plotted: Record<MacroKey, number | null>;
+  raw: Record<TrendSeriesKey, number | null>;
+  plotted: Record<TrendSeriesKey, number | null>;
 }
 
 export interface MacroChartSeriesResult {
@@ -648,8 +680,8 @@ export interface MacroChartSeriesResult {
 
 export function buildMacroChartSeries(
   buckets: ReadonlyArray<TrendsBucket>,
-  selectedMacros: ReadonlyArray<MacroKey>,
-  targets: Record<MacroKey, MacroBounds>,
+  selectedMacros: ReadonlyArray<TrendSeriesKey>,
+  targets: Record<TrendSeriesKey, MacroBounds>,
 ): MacroChartSeriesResult {
   const mode: MacroChartSeriesResult['mode'] =
     selectedMacros.length === 0
@@ -658,8 +690,8 @@ export function buildMacroChartSeries(
         ? 'raw'
         : 'normalized';
 
-  const periodAverages = {} as Record<MacroKey, number | null>;
-  for (const key of TREND_MACRO_ORDER) {
+  const periodAverages = {} as Record<TrendSeriesKey, number | null>;
+  for (const key of TREND_SERIES_ORDER) {
     let sum = 0;
     let count = 0;
     for (const bucket of buckets) {

@@ -22,9 +22,9 @@ Application web **PWA mobile-first** en mode sombre permettant le suivi des **ma
   - **Protéines (g)** — `#3b82f6` / `#38bdf8` (bleu)
   - **Calories (kcal)** — `#ef4444` (rouge)
   - **Glucides (g)** — `#22d3ee` (cyan)
-  - **dont Sucres (g)** — `#f43f5e` (rose/rouge foncé)
+  - **dont Sucres (g)** — `#f43f5e` (rose/rouge foncé) + attribut **`sugar_source`** (`natural` = 0 %, `mixed` = 50 %, `added` = 100 %) permettant de calculer **`added_sugars`** (sucres ajoutés estimés) pour le seuil OMS `< 10 %`
   - **Lipides (g)** — `#eab308` (jaune)
-  - **dont Saturés (g)** — `#f97316` (orange)
+  - **dont Saturés (g)** — `#f97316` (orange, mis en avant explicitement sous `Lipides` dans toute l'application)
   - **Fibres (g)** — `#22c55e` (vert)
   - **Sel (g)** — `#a855f7` (violet)
 - **Badges de précision** : `✓ Sûr` en vert émeraude (`#10b981`) et `Estimation` en violet (`#9333ea`).
@@ -79,8 +79,8 @@ Permet de composer et d'enregistrer un repas :
      - Encart orange/brun **`APPORTS TOTAUX CALCULÉS AU PRO RATA`** mis à jour en temps réel.
      - Case à cocher optionnelle `Enregistrer aussi dans le catalogue partagé` (avec pills de catégories).
      - **Outils IA / JSON** :
-       - `Copier prompt` : copie un prompt strict demandant **uniquement** un objet JSON de 12 clés (`name`, `food_type`, `ref_basis`, `categories`, et les 8 macronutriments).
-       - `Coller & Remplir JSON` : lit le presse-papiers (ou ouvre une modale de collage manuel si le navigateur refuse l'accès), supprime d'éventuelles balises markdown ```` ```json ````, valide les types/nombres `>= 0` et remplit automatiquement le formulaire.
+       - `Copier prompt` : copie un prompt strict demandant **uniquement** un objet JSON de 13 clés (`name`, `food_type`, `ref_basis`, `sugar_source`, `categories`, et les 8 macronutriments).
+       - `Coller & Remplir JSON` : lit le presse-papiers (ou ouvre une modale de collage manuel si le navigateur refuse l'accès), supprime d'éventuelles balises markdown ```` ```json ````, valide les types/nombres `>= 0` (compatible aussi avec les anciens JSON à 12 clés sans `sugar_source`, défaut `'added'`) et remplit automatiquement le formulaire.
    - **`Historique`** (copie rapide d'entrées passées du **profil actif uniquement**) :
      - Sous-mode **`Aliments passés`** : appel à la RPC dédupliquée `search_past_meal_items` (50 aliments distincts les plus récents) avec 2 actions :
        - **`+ Ajouter`** : copie en 1 tap dans le repas courant.
@@ -113,7 +113,7 @@ Permet de consulter les **8 macronutriments jour par jour** avec jauges horizont
      - `Calories` : `min: null`, `max: Socle(D)`.
      - `Protéines` : `min: Math.round(0,8 × weight(D))` (OMS), `max: null`.
      - `Glucides` : `40–55 %` des kcal (`min` et `max`).
-     - `dont Sucres` : `min: null`, `max: < 10 %` des kcal (OMS).
+     - `dont Sucres` : `min: null`, `max: < 10 %` des kcal (OMS) — **jauge évaluée sur les sucres ajoutés estimés (`added_sugars`)**, avec sous-texte `Total : X g · Ajoutés est. : Y g`.
      - `Lipides` : `20–35 %` des kcal (`min` et `max`).
      - `dont Saturés` : `min: null`, `max: < 10 %` des kcal (OMS).
      - `Fibres` : `min: 25 g`, `max: null` (OMS / EFSA).
@@ -258,7 +258,7 @@ Accessible depuis le tiroir latéral **`< Menu` → `Tendances`**. La barre bass
 - **Interaction au tap / tooltip** : date/semaine/mois, déficit total, moyenne/jour, `X/Y j comptés`, et pastille violette `Estimation` si `has_estimation === true`.
 
 ### B. Onglet `Macros & Poids` (`src/components/trends/MacrosWeightTrendsTab.tsx`)
-- Sélecteur segmenté **`S | M | 6M | A`** + pills scrollables horizontalement des **8 macronutriments** (couleurs officielles) + pill **`Poids (kg)`** (ligne pointillée blanche). État initial par défaut : **`Calories` + `Poids (kg)`**.
+- Sélecteur segmenté **`S | M | 6M | A`** + pills scrollables horizontalement pour **`Calories`**, **`Protéines`**, **`Glucides`**, **`Sucres totaux`**, **`Sucres ajoutés (est.)`** *(seuil OMS `< 10 %`)*, **`Lipides`**, **`dont Saturés`**, **`Fibres`**, **`Sel`** + pill **`Poids (kg)`** (ligne pointillée blanche). État initial par défaut : **`Calories` + `Poids (kg)`**.
 - Badge discret du mode actif : `Valeurs réelles` (1 macro) ou `Normalisé (norme = 100)` (2+ macros).
 - **Graphique courbes scrollable horizontalement** : axe Y macros fixe à gauche, axe Y poids (`kg`) fixe à droite (affiché uniquement si `Poids` est actif), jours vides/ignorés reliés en pointillés discrets (`connectNulls`) sans chuter à `0`, zone verte `ReferenceArea` pour la fourchette cible.
 - **Tooltip tactile & carte détail au tap** : affiche toujours les **vraies valeurs avec unités** (`kcal`, `g`, `kg`), `X/Y j comptés` et badge violet `Estimation` si applicable.
@@ -505,12 +505,12 @@ erDiagram
    - Logique : `INNER JOIN meal_items` + `GROUP BY m.local_date HAVING COUNT(mi.id) > 0` (un repas vide ne compte jamais). `has_estimation` vaut `BOOL_OR((NOT m.is_exact) OR (NOT mi.is_exact))`.
 
 2. **`public.search_past_meal_items(p_profile_id UUID, p_query TEXT DEFAULT '', p_limit INT DEFAULT 50)`**
-   - Retourne : `TABLE(id UUID, meal_id UUID, meal_title TEXT, local_date DATE, consumed_at TIMESTAMPTZ, food_id UUID, recipe_id UUID, name TEXT, food_type TEXT, quantity NUMERIC, unit TEXT, is_exact BOOLEAN, protein NUMERIC, calories NUMERIC, carbs NUMERIC, sugars NUMERIC, fat NUMERIC, saturated_fat NUMERIC, fiber NUMERIC, salt NUMERIC)`
+   - Retourne : `TABLE(id UUID, meal_id UUID, meal_title TEXT, local_date DATE, consumed_at TIMESTAMPTZ, food_id UUID, recipe_id UUID, name TEXT, food_type TEXT, quantity NUMERIC, unit TEXT, is_exact BOOLEAN, sugar_source TEXT, protein NUMERIC, calories NUMERIC, carbs NUMERIC, sugars NUMERIC, fat NUMERIC, saturated_fat NUMERIC, fiber NUMERIC, salt NUMERIC)`
    - Logique : strictement filtrée sur `m.profile_id = p_profile_id`, dédupliquée par `(LOWER(TRIM(mi.name)), mi.unit, ROUND(mi.calories::numeric, 1), ROUND(mi.protein::numeric, 1))` via `SELECT DISTINCT ON` en conservant la date la plus récente (`m.consumed_at DESC, mi.id DESC`), puis limitée à `1..100` (`50` par défaut).
 
 3. **`public.get_daily_macros(p_profile_id UUID, p_start_date DATE, p_end_date DATE)`** *(Module 3 Tendances)*
-   - Retourne : `TABLE(local_date DATE, meal_count INT, has_estimation BOOLEAN, calories NUMERIC, protein NUMERIC, carbs NUMERIC, sugars NUMERIC, fat NUMERIC, saturated_fat NUMERIC, fiber NUMERIC, salt NUMERIC)`
-   - Logique : `INNER JOIN meal_items` + `GROUP BY m.local_date HAVING COUNT(mi.id) > 0` (exclut strictement les repas vides), trié `local_date ASC`.
+   - Retourne : `TABLE(local_date DATE, meal_count INT, has_estimation BOOLEAN, calories NUMERIC, protein NUMERIC, carbs NUMERIC, sugars NUMERIC, added_sugars NUMERIC, fat NUMERIC, saturated_fat NUMERIC, fiber NUMERIC, salt NUMERIC)`
+   - Logique : `INNER JOIN meal_items` + `GROUP BY m.local_date HAVING COUNT(mi.id) > 0` (exclut strictement les repas vides), calcule `added_sugars` via `mi.sugars * CASE mi.sugar_source WHEN 'natural' THEN 0 WHEN 'mixed' THEN 0.5 ELSE 1 END`, trié `local_date ASC`.
 
 ### RLS, Privilèges `GRANT`, Migrations & Seed
 - **RLS** : activée sur les 8 tables avec policies V1 permissives (`FOR ALL USING (true) WITH CHECK (true)`).
@@ -523,7 +523,7 @@ erDiagram
 - **Migrations non destructives** :
   - `supabase/migrations/20261220_update_rpcs.sql` met à jour les 2 RPC et applique les `GRANT` sur une base Supabase déjà créée sans perte de données.
   - `supabase/migrations/20261222_add_macro_targets.sql` ajoute la colonne `macro_targets JSONB NOT NULL DEFAULT '{}'::jsonb` sur `public.profiles`.
-  - `supabase/migrations/20261222_add_macro_targets_and_trends_rpc.sql` ajoute `profiles.macro_targets` (idempotent) **et** crée la RPC `public.get_daily_macros` avec son `GRANT EXECUTE`.
+  - `supabase/migrations/20261222_add_sugar_source_macro_targets_and_trends.sql` ajoute `profiles.macro_targets`, `sugar_source` sur `foods` / `recipe_items` / `meal_items`, met à jour `search_past_meal_items` et crée/met à jour `get_daily_macros` (avec `added_sugars`).
 
 ### Fallback `localStorage` (`src/lib/dataStore.ts`)
 - Si `NEXT_PUBLIC_SUPABASE_URL` ou `NEXT_PUBLIC_SUPABASE_ANON_KEY` est absent, toute l'API passe automatiquement en mode `localStorage` (`suivi_local_db_v1`) avec parité complète (mêmes 8 collections, `getMealsByDate`, `getDailyMacros`, `updateProfileMacroTargets`, déduplication, `has_estimation`, exclusion des repas vides, mise à jour en cascade sécurisée et export/import JSON préservant `macro_targets`).
@@ -545,12 +545,12 @@ NEXT_PUBLIC_FAMILY_PIN=                            # Optionnel : code PIN 4 chif
 | Commande | Description |
 | :--- | :--- |
 | `npm run dev` | Démarre le serveur de développement Next.js |
-| `npm test` | Exécute les tests unitaires métier (`src/lib/__tests__/domain.test.ts` — **28 tests**) |
+| `npm test` | Exécute les tests unitaires métier (`src/lib/__tests__/domain.test.ts` — **30 tests**) |
 | `npm run typecheck` | Vérification TypeScript stricte (`tsc --noEmit`) |
 | `npm run build` | Compile le build de production optimisé pour Vercel |
 | `npm run start` | Lance le serveur de production après `npm run build` |
 
 ### Déploiement Supabase + Vercel
-1. Créer un projet Supabase et exécuter l'intégralité de `supabase/schema.sql` dans le **SQL Editor** (sur une base déjà existante, exécuter `supabase/migrations/20261220_update_rpcs.sql` puis `supabase/migrations/20261222_add_macro_targets_and_trends_rpc.sql`).
+1. Créer un projet Supabase et exécuter l'intégralité de `supabase/schema.sql` dans le **SQL Editor** (sur une base déjà existante, exécuter `supabase/migrations/20261222_add_sugar_source_macro_targets_and_trends.sql`).
 2. Importer le dépôt sur Vercel et configurer `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` (**clé publique uniquement**) et optionnellement `NEXT_PUBLIC_FAMILY_PIN`.
 3. Déployer : sur iOS/Android, ouvrir l'URL puis choisir *Sur l'écran d'accueil* pour installer la PWA.

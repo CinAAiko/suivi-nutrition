@@ -12,6 +12,7 @@ import type {
   PastMealItemRow,
   RecipeWithItems,
   RefBasis,
+  SugarSource,
 } from '@/types';
 import { FOOD_CATEGORIES, ITEM_UNITS } from '@/lib/constants';
 import {
@@ -30,8 +31,10 @@ import {
   formatNumber,
   generateClientId,
   normalizePastItemToManualDraft,
+  normalizeSugarSource,
   parseDecimalInput,
   rescaleItemMacros,
+  sumAddedSugars,
   sumMacros,
 } from '@/lib/nutrition';
 import type { ParsedAiFoodData } from '@/lib/aiJson';
@@ -42,6 +45,11 @@ import {
   type MacroInputStrings,
 } from '@/components/MacroInputsGrid';
 import { MacroSummaryRow } from '@/components/MacroSummaryRow';
+import {
+  nextSugarSource,
+  SugarSourceBadge,
+  SugarSourceSelector,
+} from '@/components/SugarSourceSelector';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { EditItemMacrosModal } from './EditItemMacrosModal';
 
@@ -95,6 +103,7 @@ export function EditMealModal({
   const [freeName, setFreeName] = useState('');
   const [freeFoodType, setFreeFoodType] = useState<FoodType>('solid');
   const [freeRefBasis, setFreeRefBasis] = useState<RefBasis>('per_100');
+  const [freeSugarSource, setFreeSugarSource] = useState<SugarSource>('added');
   const [freeMacros, setFreeMacros] = useState<MacroInputStrings>({
     ...EMPTY_MACRO_STRINGS,
   });
@@ -128,6 +137,7 @@ export function EditMealModal({
   }, [meal, addMode, search, profileId]);
 
   const totalMacros = useMemo(() => sumMacros(items), [items]);
+  const totalAddedSugars = useMemo(() => sumAddedSugars(items), [items]);
 
   const filteredFoods = useMemo(() => {
     if (filterCat === 'Recettes') return [];
@@ -241,12 +251,14 @@ export function EditMealModal({
           quantity: qty,
           unit: extraUnit,
           is_exact: !extraApprox,
+          sugar_source: freeSugarSource,
           ...calculated,
           baseQuantity: freeRefBasis === 'per_100' ? 100 : 1,
           baseMacros: refMacros,
         },
       ]);
       setFreeName('');
+      setFreeSugarSource('added');
       setFreeMacros({ ...EMPTY_MACRO_STRINGS });
       onNotify('Aliment ajouté au repas.', 'success');
     }
@@ -265,6 +277,7 @@ export function EditMealModal({
         quantity: row.quantity,
         unit: row.unit,
         is_exact: !extraApprox && row.is_exact,
+        sugar_source: normalizeSugarSource(row.sugar_source),
         ...macros,
         baseQuantity: row.quantity > 0 ? row.quantity : 1,
         baseMacros: macros,
@@ -277,6 +290,7 @@ export function EditMealModal({
     if (data.name) setFreeName(data.name);
     setFreeFoodType(data.food_type);
     setFreeRefBasis(data.ref_basis);
+    setFreeSugarSource(normalizeSugarSource(data.sugar_source));
     setExtraUnit(
       data.ref_basis === 'per_unit'
         ? 'unité'
@@ -320,6 +334,7 @@ export function EditMealModal({
           quantity: it.quantity,
           unit: it.unit,
           is_exact: it.is_exact,
+          sugar_source: normalizeSugarSource(it.sugar_source),
           ...extractMacros(it),
         })),
       );
@@ -406,7 +421,11 @@ export function EditMealModal({
           <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-[#10b981]">
             Synthèse du repas (recalculée en temps réel)
           </p>
-          <MacroSummaryRow macros={totalMacros} showAll />
+          <MacroSummaryRow
+            macros={totalMacros}
+            showAll
+            addedSugars={totalAddedSugars}
+          />
         </section>
 
         {/* Composition du repas */}
@@ -420,9 +439,26 @@ export function EditMealModal({
               className="space-y-2 rounded-2xl border border-[#27272a] bg-zinc-950/70 p-3"
             >
               <div className="flex items-start justify-between gap-2">
-                <span className="text-xs font-semibold text-white">
-                  {item.name}
-                </span>
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-semibold text-white">
+                    {item.name}
+                  </span>
+                  {item.sugars > 0 && (
+                    <SugarSourceBadge
+                      source={item.sugar_source}
+                      short
+                      onClick={() =>
+                        setItems((prev) =>
+                          prev.map((d) =>
+                            d.clientId === item.clientId
+                              ? { ...d, sugar_source: nextSugarSource(d.sugar_source) }
+                              : d,
+                          ),
+                        )
+                      }
+                    />
+                  )}
+                </div>
                 <div className="flex shrink-0 items-center gap-1.5">
                   <button
                     type="button"
@@ -635,6 +671,11 @@ export function EditMealModal({
                   freeRefBasis === 'per_100' ? 'pour 100g/ml' : 'par 1 unité'
                 }
               />
+              <SugarSourceSelector
+                value={freeSugarSource}
+                onChange={setFreeSugarSource}
+                compact
+              />
             </div>
           )}
 
@@ -669,6 +710,7 @@ export function EditMealModal({
                         setFreeName(draft.name);
                         setFreeFoodType(draft.food_type);
                         setFreeRefBasis(draft.ref_basis);
+                        setFreeSugarSource(normalizeSugarSource(draft.sugar_source));
                         setExtraQty(String(draft.quantity));
                         setExtraUnit(draft.unit);
                         setExtraApprox(!draft.is_exact);

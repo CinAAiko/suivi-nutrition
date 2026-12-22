@@ -1,19 +1,30 @@
 'use client';
 
-import type { MacroKey, Macros } from '@/types';
-import { formatNumber } from '@/lib/nutrition';
+import type { MacroKey, Macros, SugarSource } from '@/types';
+import { computeAddedSugars, formatNumber } from '@/lib/nutrition';
 
 interface MacroSummaryRowProps {
   macros: Macros;
   showAll?: boolean;
   compact?: boolean;
+  addedSugars?: number | null;
+  sugarSource?: SugarSource | null;
 }
 
 export function MacroSummaryRow({
   macros,
   showAll = false,
   compact = false,
+  addedSugars,
+  sugarSource,
 }: MacroSummaryRowProps) {
+  const resolvedAddedSugars =
+    addedSugars !== undefined && addedSugars !== null
+      ? addedSugars
+      : sugarSource
+        ? computeAddedSugars(macros.sugars, sugarSource)
+        : null;
+
   const primary: Array<{
     key: MacroKey;
     label: string;
@@ -34,10 +45,10 @@ export function MacroSummaryRow({
     color: string;
     decimals: number;
   }> = [
-    { key: 'sugars', label: 'Sucres', unit: 'g', color: '#f43f5e', decimals: 1 },
+    { key: 'sugars', label: 'dont Sucres', unit: 'g', color: '#f43f5e', decimals: 1 },
     {
       key: 'saturated_fat',
-      label: 'Sat.',
+      label: 'dont Sat.',
       unit: 'g',
       color: '#f97316',
       decimals: 1,
@@ -56,6 +67,12 @@ export function MacroSummaryRow({
             <span className="opacity-75">{item.label}</span>
           </span>
         ))}
+        {macros.saturated_fat > 0 && (
+          <span className="text-[10px]" style={{ color: '#f97316' }}>
+            {formatNumber(macros.saturated_fat, 1)}g{' '}
+            <span className="opacity-75">Sat.</span>
+          </span>
+        )}
       </div>
     );
   }
@@ -76,9 +93,40 @@ export function MacroSummaryRow({
               {item.unit === 'g' && <span className="text-[10px] font-normal">g</span>}
             </div>
             <div className="text-[10px] text-zinc-400">{item.label}</div>
+            {item.key === 'carbs' && !showAll && (
+              <div
+                className="mt-0.5 text-[9px] font-medium tabular-nums"
+                style={{ color: '#f43f5e' }}
+              >
+                suc. {formatNumber(macros.sugars, 1)}g
+              </div>
+            )}
+            {item.key === 'fat' && !showAll && (
+              <div
+                className="mt-0.5 text-[9px] font-medium tabular-nums"
+                style={{ color: '#f97316' }}
+              >
+                sat. {formatNumber(macros.saturated_fat, 1)}g
+              </div>
+            )}
           </div>
         ))}
       </div>
+
+      {!showAll && resolvedAddedSugars !== null && macros.sugars > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[10px] tabular-nums text-zinc-400">
+          <span>
+            <span style={{ color: '#f43f5e' }} className="font-semibold">
+              dont Sucres {formatNumber(macros.sugars, 1)}g
+            </span>{' '}
+            (≈ {formatNumber(resolvedAddedSugars, 1)}g ajoutés)
+          </span>
+          <span style={{ color: '#f97316' }} className="font-semibold">
+            dont Saturés {formatNumber(macros.saturated_fat, 1)}g
+          </span>
+        </div>
+      )}
+
       {showAll && (
         <div className="grid grid-cols-4 gap-2 text-center">
           {secondary.map((item) => (
@@ -94,6 +142,11 @@ export function MacroSummaryRow({
                 {item.unit}
               </div>
               <div className="text-[10px] text-zinc-500">{item.label}</div>
+              {item.key === 'sugars' && resolvedAddedSugars !== null && (
+                <div className="mt-0.5 text-[9px] tabular-nums text-zinc-400">
+                  ≈ {formatNumber(resolvedAddedSugars, 1)}g aj.
+                </div>
+              )}
             </div>
           ))}
         </div>

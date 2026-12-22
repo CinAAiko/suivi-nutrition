@@ -34,10 +34,13 @@ import {
   formatNumber,
   generateClientId,
   normalizePastItemToManualDraft,
+  normalizeSugarSource,
+  sumAddedSugars,
   sumMacros,
 } from '@/lib/nutrition';
 import type { FoodInput, MealInput, MealItemInput } from '@/lib/dataStore';
 import { MacroSummaryRow } from '@/components/MacroSummaryRow';
+import { SugarSourceBadge } from '@/components/SugarSourceSelector';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { EditMealModal } from './EditMealModal';
 
@@ -109,6 +112,7 @@ export function MealHistoryTab({
         quantity: it.quantity,
         unit: it.unit,
         is_exact: it.is_exact,
+        sugar_source: normalizeSugarSource(it.sugar_source),
         ...macros,
         baseQuantity: it.quantity > 0 ? it.quantity : 1,
         baseMacros: macros,
@@ -131,6 +135,7 @@ export function MealHistoryTab({
         food_type: item.food_type,
         categories: [],
         ref_basis: refBasis,
+        sugar_source: normalizeSugarSource(item.sugar_source),
         protein: Math.round(item.protein * factor * 10) / 10,
         calories: Math.round(item.calories * factor),
         carbs: Math.round(item.carbs * factor * 10) / 10,
@@ -255,7 +260,10 @@ export function MealHistoryTab({
                       </div>
                     </div>
 
-                    <MacroSummaryRow macros={mealMacros} />
+                    <MacroSummaryRow
+                      macros={mealMacros}
+                      addedSugars={sumAddedSugars(meal.items)}
+                    />
 
                     {/* Aliments du repas */}
                     <div className="space-y-1.5 rounded-2xl border border-[#27272a]/80 bg-zinc-950/60 p-3">
@@ -280,6 +288,9 @@ export function MealHistoryTab({
                                   <span className="rounded bg-[#9333ea]/20 px-1 py-0.2 text-[9px] text-purple-300">
                                     Est.
                                   </span>
+                                )}
+                                {item.sugars > 0 && (
+                                  <SugarSourceBadge source={item.sugar_source} short />
                                 )}
                               </div>
                               <MacroSummaryRow macros={extractMacros(item)} compact />
@@ -486,6 +497,7 @@ export function MealHistoryTab({
                       quantity: it.quantity,
                       unit: it.unit,
                       is_exact: it.is_exact,
+                      sugar_source: normalizeSugarSource(it.sugar_source),
                       ...macros,
                       baseQuantity: it.quantity > 0 ? it.quantity : 1,
                       baseMacros: macros,

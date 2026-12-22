@@ -12,13 +12,13 @@ import {
   YAxis,
 } from 'recharts';
 import { ChevronLeft } from 'lucide-react';
-import type { MacroKey, Profile, TrendsScale, WeightLog } from '@/types';
+import type { Profile, TrendsScale, TrendSeriesKey, WeightLog } from '@/types';
 import { resolveMacroTargetsForDate, type MacroBounds } from '@/lib/macroTargets';
 import { formatNumber } from '@/lib/nutrition';
 import {
   buildMacroChartSeries,
   TREND_MACRO_META,
-  TREND_MACRO_ORDER,
+  TREND_SERIES_ORDER,
   type MacroChartDatum,
   type TrendsBucket,
 } from '@/lib/stats';
@@ -53,7 +53,7 @@ export function MacrosWeightTrendsTab({
   canLoadOlder,
   onLoadOlder,
 }: MacrosWeightTrendsTabProps) {
-  const [selectedMacros, setSelectedMacros] = useState<MacroKey[]>(['calories']);
+  const [selectedMacros, setSelectedMacros] = useState<TrendSeriesKey[]>(['calories']);
   const [showWeight, setShowWeight] = useState<boolean>(true);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
 
@@ -62,18 +62,29 @@ export function MacrosWeightTrendsTab({
   const shouldScrollRightRef = useRef<boolean>(true);
   const loadingOlderTriggerRef = useRef<boolean>(false);
 
-  const targetsByKey = useMemo<Record<MacroKey, MacroBounds>>(() => {
+  const targetsByKey = useMemo<Record<TrendSeriesKey, MacroBounds>>(() => {
     const resolved = resolveMacroTargetsForDate(
       profile,
       weightLogs,
       todayLocalDate,
     );
-    const bounds = {} as Record<MacroKey, MacroBounds>;
-    for (const key of TREND_MACRO_ORDER) {
-      bounds[key] = {
-        min: resolved.targets[key].min,
-        max: resolved.targets[key].max,
-      };
+    const bounds = {} as Record<TrendSeriesKey, MacroBounds>;
+    for (const key of TREND_SERIES_ORDER) {
+      if (key === 'added_sugars') {
+        // OMS < 10% threshold applies to estimated added sugars
+        bounds.added_sugars = {
+          min: resolved.targets.sugars.min,
+          max: resolved.targets.sugars.max,
+        };
+      } else if (key === 'sugars') {
+        // Total sugars have no forced OMS ceiling (displayed with reference to period average in multi-macro mode)
+        bounds.sugars = { min: null, max: null };
+      } else {
+        bounds[key] = {
+          min: resolved.targets[key].min,
+          max: resolved.targets[key].max,
+        };
+      }
     }
     return bounds;
   }, [profile, weightLogs, todayLocalDate]);
@@ -133,7 +144,7 @@ export function MacrosWeightTrendsTab({
     }
   };
 
-  const toggleMacro = (key: MacroKey) => {
+  const toggleMacro = (key: TrendSeriesKey) => {
     setSelectedMacros((prev) =>
       prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key],
     );
@@ -184,9 +195,9 @@ export function MacrosWeightTrendsTab({
         </span>
       </div>
 
-      {/* Horizontal scrollable pills: 8 macros + Poids (kg) */}
+      {/* Horizontal scrollable pills: 9 macro series + Poids (kg) */}
       <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-        {TREND_MACRO_ORDER.map((key) => {
+        {TREND_SERIES_ORDER.map((key) => {
           const meta = TREND_MACRO_META[key];
           const active = selectedMacros.includes(key);
           return (
@@ -402,6 +413,36 @@ export function MacrosWeightTrendsTab({
                               </div>
                             );
                           })}
+                          {selectedMacros.includes('sugars') &&
+                            !selectedMacros.includes('added_sugars') &&
+                            datum.raw.added_sugars !== null && (
+                              <div className="flex items-center justify-between gap-3 text-[10px]">
+                                <span className="text-[#f43f5e]/90">dont aj. est.</span>
+                                <span className="text-zinc-200">
+                                  {formatNumber(datum.raw.added_sugars, 1)} g
+                                </span>
+                              </div>
+                            )}
+                          {selectedMacros.includes('added_sugars') &&
+                            !selectedMacros.includes('sugars') &&
+                            datum.raw.sugars !== null && (
+                              <div className="flex items-center justify-between gap-3 text-[10px]">
+                                <span className="text-[#fb7185]/90">sucres tot.</span>
+                                <span className="text-zinc-200">
+                                  {formatNumber(datum.raw.sugars, 1)} g
+                                </span>
+                              </div>
+                            )}
+                          {selectedMacros.includes('fat') &&
+                            !selectedMacros.includes('saturated_fat') &&
+                            datum.raw.saturated_fat !== null && (
+                              <div className="flex items-center justify-between gap-3 text-[10px]">
+                                <span className="text-[#f97316]/90">dont sat.</span>
+                                <span className="text-zinc-200">
+                                  {formatNumber(datum.raw.saturated_fat, 1)} g
+                                </span>
+                              </div>
+                            )}
                           {showWeight && (
                             <div className="flex items-center justify-between gap-3 border-t border-[#27272a]/70 pt-0.5">
                               <span className="text-zinc-300">Poids</span>
@@ -559,6 +600,40 @@ export function MacrosWeightTrendsTab({
               </div>
             )}
           </div>
+          {(selectedMacros.includes('sugars') ||
+            selectedMacros.includes('added_sugars') ||
+            selectedMacros.includes('fat')) &&
+            selectedDatum.countedDays > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#27272a]/70 pt-2 text-[10px] tabular-nums text-zinc-400">
+                {(selectedMacros.includes('sugars') ||
+                  selectedMacros.includes('added_sugars')) && (
+                  <span>
+                    Sucres totaux :{' '}
+                    <strong className="text-[#fb7185]">
+                      {selectedDatum.raw.sugars !== null
+                        ? `${formatNumber(selectedDatum.raw.sugars, 1)} g`
+                        : '—'}
+                    </strong>{' '}
+                    · Ajoutés est. :{' '}
+                    <strong className="text-[#f43f5e]">
+                      {selectedDatum.raw.added_sugars !== null
+                        ? `${formatNumber(selectedDatum.raw.added_sugars, 1)} g`
+                        : '—'}
+                    </strong>
+                  </span>
+                )}
+                {selectedMacros.includes('fat') && (
+                  <span>
+                    dont Saturés :{' '}
+                    <strong className="text-[#f97316]">
+                      {selectedDatum.raw.saturated_fat !== null
+                        ? `${formatNumber(selectedDatum.raw.saturated_fat, 1)} g`
+                        : '—'}
+                    </strong>
+                  </span>
+                )}
+              </div>
+            )}
         </section>
       )}
     </div>

@@ -40,9 +40,11 @@ import {
   deriveMealTitle,
   extractMacros,
   formatNumber,
+  sumAddedSugars,
   sumMacros,
 } from '@/lib/nutrition';
 import { MacroSummaryRow } from '@/components/MacroSummaryRow';
+import { SugarSourceBadge } from '@/components/SugarSourceSelector';
 import { EditMealModal } from './EditMealModal';
 import { MacroTargetsModal } from './MacroTargetsModal';
 
@@ -185,6 +187,7 @@ interface MacroCardSectionProps {
   value: number;
   target: ResolvedMacroTarget;
   compact?: boolean;
+  subtitle?: string | null;
 }
 
 function MacroMetricBlock({
@@ -192,6 +195,7 @@ function MacroMetricBlock({
   value,
   target,
   compact = false,
+  subtitle = null,
 }: MacroCardSectionProps) {
   const meta = MACRO_TARGET_META[macroKey];
   const evaluation = evaluateMacroGauge(value, target.min, target.max);
@@ -218,14 +222,13 @@ function MacroMetricBlock({
         </span>
       </div>
       <MacroGaugeBar value={value} target={target} compact={compact} />
-      {rangeText && (
-        <div className="flex items-center justify-between text-[10px] tabular-nums text-zinc-500">
-          <span>Plage : {rangeText}</span>
+      {(rangeText || subtitle || !target.isAuto) && (
+        <div className="flex flex-wrap items-center justify-between gap-x-2 text-[10px] tabular-nums text-zinc-500">
+          <span>
+            {subtitle ?? (rangeText ? `Plage : ${rangeText}` : '')}
+          </span>
           {!target.isAuto && <span className="text-zinc-400">Perso</span>}
         </div>
-      )}
-      {!rangeText && !target.isAuto && (
-        <div className="text-right text-[10px] text-zinc-400">Perso</div>
       )}
     </div>
   );
@@ -282,6 +285,11 @@ export function DailySummaryTab({
 
   const dayTotals = useMemo(
     () => sumMacros(dayMeals.flatMap((m) => m.items)),
+    [dayMeals],
+  );
+
+  const dayAddedSugars = useMemo(
+    () => sumAddedSugars(dayMeals.flatMap((m) => m.items)),
     [dayMeals],
   );
 
@@ -557,9 +565,10 @@ export function DailySummaryTab({
         <div className="border-t border-[#27272a]/80 pt-2.5">
           <MacroMetricBlock
             macroKey="sugars"
-            value={dayTotals.sugars}
+            value={dayAddedSugars}
             target={targetsResult.targets.sugars}
             compact
+            subtitle={`Total : ${formatNumber(dayTotals.sugars, 1)} g · Ajoutés est. : ${formatNumber(dayAddedSugars, 1)} g`}
           />
         </div>
       </section>
@@ -717,6 +726,9 @@ export function DailySummaryTab({
                                 <span className="rounded bg-[#9333ea]/20 px-1 text-[9px] text-purple-300">
                                   Est.
                                 </span>
+                              )}
+                              {item.sugars > 0 && (
+                                <SugarSourceBadge source={item.sugar_source} short />
                               )}
                             </div>
                             <div className="mt-0.5">
