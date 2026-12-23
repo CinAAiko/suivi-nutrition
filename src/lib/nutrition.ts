@@ -13,6 +13,97 @@ import type {
   SugarSource,
 } from '@/types';
 
+export const MAX_FOOD_DEFAULT_LABEL_LENGTH = 40;
+
+export function normalizeFoodDefaults(
+  defaultQuantity: unknown,
+  defaultLabel: unknown,
+): { default_quantity: number | null; default_label: string | null } {
+  if (
+    defaultQuantity === null ||
+    defaultQuantity === undefined ||
+    defaultQuantity === ''
+  ) {
+    return { default_quantity: null, default_label: null };
+  }
+
+  let parsedQty = Number.NaN;
+  if (typeof defaultQuantity === 'number') {
+    parsedQty = defaultQuantity;
+  } else if (typeof defaultQuantity === 'string') {
+    const cleaned = defaultQuantity.trim().replace(/\s+/g, '').replace(',', '.');
+    if (!cleaned) {
+      return { default_quantity: null, default_label: null };
+    }
+    parsedQty = Number(cleaned);
+  }
+
+  if (!Number.isFinite(parsedQty) || parsedQty <= 0) {
+    return { default_quantity: null, default_label: null };
+  }
+
+  let cleanLabel: string | null = null;
+  if (typeof defaultLabel === 'string') {
+    const trimmed = defaultLabel.trim().slice(0, MAX_FOOD_DEFAULT_LABEL_LENGTH);
+    cleanLabel = trimmed.length > 0 ? trimmed : null;
+  }
+
+  return {
+    default_quantity: parsedQty,
+    default_label: cleanLabel,
+  };
+}
+
+export function formatFoodDefaultBadge(
+  food: Pick<Food, 'default_quantity' | 'default_label' | 'food_type' | 'ref_basis'>,
+): string | null {
+  if (
+    food.default_quantity == null ||
+    !Number.isFinite(food.default_quantity) ||
+    food.default_quantity <= 0
+  ) {
+    return null;
+  }
+
+  const qtyStr = String(roundMacro(food.default_quantity, 2)).replace('.', ',');
+  const suffix =
+    food.ref_basis === 'per_unit'
+      ? food.default_quantity === 1
+        ? ' unité'
+        : ' unités'
+      : food.food_type === 'drink'
+        ? 'ml'
+        : 'g';
+  const cleanLabel =
+    typeof food.default_label === 'string' ? food.default_label.trim() : '';
+
+  if (cleanLabel.length > 0) {
+    return `[${qtyStr}${suffix} · ${cleanLabel}]`;
+  }
+  return `[${qtyStr}${suffix}]`;
+}
+
+export function getDefaultQuantityForFood(
+  food: Pick<Food, 'default_quantity' | 'ref_basis'>,
+): number {
+  if (
+    food.default_quantity != null &&
+    Number.isFinite(food.default_quantity) &&
+    food.default_quantity > 0
+  ) {
+    return food.default_quantity;
+  }
+  return food.ref_basis === 'per_unit' ? 1 : 100;
+}
+
+export function normalizeFoodType(value: unknown): FoodType | null {
+  if (typeof value !== 'string') return null;
+  const cleaned = value.trim().toLowerCase();
+  if (cleaned === 'solid') return 'solid';
+  if (cleaned === 'drink' || cleaned === 'liquid') return 'drink';
+  return null;
+}
+
 export function normalizeSugarSource(value: unknown): SugarSource {
   if (typeof value === 'string') {
     const normalized = value.trim().toLowerCase();
@@ -192,6 +283,155 @@ export function rescaleItemMacros(
   return scaleMacros(baseMacros, safeQty / baseQuantity);
 }
 
+export interface MacroAnchor {
+  anchorQuantity: number;
+  anchorMacros: Macros;
+}
+
+export function getUnitRefBasis(unit: string): RefBasis {
+  return unit === 'g' || unit === 'ml' ? 'per_100' : 'per_unit';
+}
+
+export function getUnitBaseQuantity(unit: string): number {
+  return getUnitRefBasis(unit) === 'per_100' ? 100 : 1;
+}
+
+export function areUnitsCompatibleForProRata(
+  prevUnit: string,
+  nextUnit: string,
+): boolean {
+  return getUnitRefBasis(prevUnit) === getUnitRefBasis(nextUnit);
+}
+
+function scaleMacrosExact(macros: Macros, factor: number): Macros {
+  const safeFactor = Number.isFinite(factor) && factor >= 0 ? factor : 0;
+  return {
+    protein: macros.protein * safeFactor,
+    calories: macros.calories * safeFactor,
+    carbs: macros.carbs * safeFactor,
+    sugars: macros.sugars * safeFactor,
+    fat: macros.fat * safeFactor,
+    saturated_fat: macros.saturated_fat * safeFactor,
+    fiber: macros.fiber * safeFactor,
+    salt: macros.salt * safeFactor,
+  };
+}
+
+/**
+ * Resolves a normalized reference anchor (/100 for g/ml, /1 for unité/portion)
+ * from baseQuantity/baseMacros when valid, or safely falls back to current
+ * quantity and displayed macros without mutating or losing precision.
+ */
+export function resolveItemMacroAnchor(
+  item: {
+    quantity: number;
+    unit: string;
+    baseQuantity?: number | null;
+    baseMacros?: Partial<Macros> | null;
+  } & Partial<Macros>,
+): MacroAnchor {
+  const targetBaseQty = getUnitBaseQuantity(item.unit);
+  const hasValidBase =
+    typeof item.baseQuantity === 'number' &&
+    Number.isFinite(item.baseQuantity) &&
+    item.baseQuantity > 0 &&
+    Boolean(item.baseMacros);
+
+  const sourceQty = hasValidBase ? (item.baseQuantity as number) : Number(item.quantity);
+  const sourceMacros = hasValidBase
+    ? extractMacros(item.baseMacros as Partial<Macros>)
+    : extractMacros(item);
+
+  if (!Number.isFinite(sourceQty) || sourceQty <= 0) {
+    return {
+      anchorQuantity: targetBaseQty,
+      anchorMacros: { ...ZERO_MACROS },
+    };
+  }
+
+  if (sourceQty === targetBaseQty) {
+    return {
+      anchorQuantity: targetBaseQty,
+      anchorMacros: sourceMacros,
+    };
+  }
+
+  return {
+    anchorQuantity: targetBaseQty,
+    anchorMacros: scaleMacrosExact(sourceMacros, targetBaseQty / sourceQty),
+  };
+}
+
+/**
+ * Builds a normalized reference anchor (/100 or /1) from an edited quantity
+ * and displayed macros. Preserves fallbackAnchor if quantity is empty or <= 0.
+ */
+export function buildAnchorFromQuantityAndMacros(
+  quantity: number,
+  unit: string,
+  macros: Macros,
+  fallbackAnchor?: MacroAnchor,
+): MacroAnchor {
+  const targetBaseQty = getUnitBaseQuantity(unit);
+  if (!Number.isFinite(quantity) || quantity <= 0) {
+    if (
+      fallbackAnchor &&
+      Number.isFinite(fallbackAnchor.anchorQuantity) &&
+      fallbackAnchor.anchorQuantity > 0
+    ) {
+      return fallbackAnchor;
+    }
+    return {
+      anchorQuantity: targetBaseQty,
+      anchorMacros: { ...ZERO_MACROS },
+    };
+  }
+  const cleanMacros = extractMacros(macros);
+  if (quantity === targetBaseQty) {
+    return { anchorQuantity: targetBaseQty, anchorMacros: cleanMacros };
+  }
+  return {
+    anchorQuantity: targetBaseQty,
+    anchorMacros: scaleMacrosExact(cleanMacros, targetBaseQty / quantity),
+  };
+}
+
+/**
+ * Safely updates a draft item's inline quantity and rescales all 8 macros.
+ * Hydrates baseQuantity/baseMacros first if missing, and never destroys the
+ * anchor when the user temporarily clears the field or enters 0.
+ */
+export function updateDraftItemQuantity<
+  T extends {
+    quantity: number;
+    unit: string;
+    baseQuantity: number;
+    baseMacros: Macros;
+  } & Macros,
+>(item: T, newQuantity: number): T {
+  const safeQty = Number.isFinite(newQuantity) && newQuantity >= 0 ? newQuantity : 0;
+  const hasValidBase =
+    Number.isFinite(item.baseQuantity) &&
+    item.baseQuantity > 0 &&
+    Boolean(item.baseMacros);
+
+  const anchor: MacroAnchor = hasValidBase
+    ? {
+        anchorQuantity: item.baseQuantity,
+        anchorMacros: extractMacros(item.baseMacros),
+      }
+    : resolveItemMacroAnchor(item);
+
+  const scaled = rescaleItemMacros(anchor.anchorQuantity, anchor.anchorMacros, safeQty);
+  return {
+    ...item,
+    quantity: safeQty,
+    ...scaled,
+    baseQuantity: anchor.anchorQuantity,
+    baseMacros: anchor.anchorMacros,
+  };
+}
+
 export interface RecipeStats {
   totalMacros: Macros;
   perServingMacros: Macros;
@@ -286,6 +526,11 @@ export function buildDraftMealItemFromFood(
 
 export function buildDraftMealItemFromMealItem(item: MealItem): DraftMealItem {
   const macros = extractMacros(item);
+  const anchor = resolveItemMacroAnchor({
+    quantity: item.quantity,
+    unit: item.unit,
+    ...macros,
+  });
   return {
     clientId: generateClientId(),
     food_id: item.food_id,
@@ -297,8 +542,8 @@ export function buildDraftMealItemFromMealItem(item: MealItem): DraftMealItem {
     is_exact: item.is_exact,
     sugar_source: normalizeSugarSource(item.sugar_source),
     ...macros,
-    baseQuantity: item.quantity > 0 ? item.quantity : 1,
-    baseMacros: item.quantity > 0 ? macros : { ...ZERO_MACROS },
+    baseQuantity: anchor.anchorQuantity,
+    baseMacros: anchor.anchorMacros,
   };
 }
 
@@ -358,6 +603,11 @@ export function buildMealItemsFromRecipe(
     const scaledMacros = scaleMacros(itemMacros, factor);
     const scaledQty = roundMacro(item.quantity * factor, 2);
     const normalizedUnit = normalizeUnitForMealItem(item.unit, item.food_type);
+    const anchor = resolveItemMacroAnchor({
+      quantity: item.quantity,
+      unit: normalizedUnit,
+      ...itemMacros,
+    });
 
     return {
       clientId: generateClientId(),
@@ -370,8 +620,8 @@ export function buildMealItemsFromRecipe(
       is_exact: item.is_exact,
       sugar_source: normalizeSugarSource(item.sugar_source),
       ...scaledMacros,
-      baseQuantity: item.quantity > 0 ? item.quantity : 1,
-      baseMacros: item.quantity > 0 ? itemMacros : { ...ZERO_MACROS },
+      baseQuantity: anchor.anchorQuantity,
+      baseMacros: anchor.anchorMacros,
     };
   });
 }
@@ -517,6 +767,7 @@ export function normalizePastItemToManualDraft(
 export function applyManualMacroEdit<
   T extends {
     name: string;
+    food_type?: FoodType;
     quantity: number;
     unit: string;
     is_exact: boolean;
@@ -528,23 +779,41 @@ export function applyManualMacroEdit<
   item: T,
   edited: {
     name: string;
+    food_type?: FoodType;
     quantity: number;
     unit: T['unit'];
     is_exact: boolean;
     sugar_source?: SugarSource;
+    baseQuantity?: number;
+    baseMacros?: Macros;
   } & Macros,
 ): T {
   const safeQty = Number.isFinite(edited.quantity) && edited.quantity >= 0 ? edited.quantity : 0;
   const macros = extractMacros(edited);
+  const hasExplicitAnchor =
+    typeof edited.baseQuantity === 'number' &&
+    Number.isFinite(edited.baseQuantity) &&
+    edited.baseQuantity > 0 &&
+    Boolean(edited.baseMacros);
+
   return {
     ...item,
     name: edited.name.trim() || item.name,
+    ...(edited.food_type ? { food_type: edited.food_type } : {}),
     quantity: safeQty,
     unit: edited.unit,
     is_exact: edited.is_exact,
     sugar_source: normalizeSugarSource(edited.sugar_source ?? item.sugar_source),
     ...macros,
-    baseQuantity: safeQty > 0 ? safeQty : 1,
-    baseMacros: safeQty > 0 ? macros : { ...ZERO_MACROS },
+    baseQuantity: hasExplicitAnchor
+      ? (edited.baseQuantity as number)
+      : safeQty > 0
+        ? safeQty
+        : 1,
+    baseMacros: hasExplicitAnchor
+      ? extractMacros(edited.baseMacros as Macros)
+      : safeQty > 0
+        ? macros
+        : { ...ZERO_MACROS },
   };
 }

@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   Check,
+  ClipboardPaste,
+  Copy,
   History,
   Pencil,
   Plus,
@@ -12,6 +14,7 @@ import {
   Sparkles,
   Trash2,
   Utensils,
+  X,
 } from 'lucide-react';
 import type {
   DraftMealItem,
@@ -43,16 +46,27 @@ import {
   computeRecipeStats,
   deriveMealTitle,
   extractMacros,
+  formatFoodDefaultBadge,
   formatNumber,
   generateClientId,
+  getDefaultQuantityForFood,
+  MAX_FOOD_DEFAULT_LABEL_LENGTH,
+  normalizeFoodDefaults,
   normalizePastItemToManualDraft,
   normalizeSugarSource,
   parseDecimalInput,
-  rescaleItemMacros,
+  resolveItemMacroAnchor,
   sumAddedSugars,
   sumMacros,
+  updateDraftItemQuantity,
 } from '@/lib/nutrition';
-import type { ParsedAiFoodData } from '@/lib/aiJson';
+import {
+  AI_MEAL_JSON_PROMPT,
+  formatMealImportToast,
+  mergeMealJsonImportIntoDraft,
+  parseMealJsonImport,
+  type ParsedAiFoodData,
+} from '@/lib/aiJson';
 import { searchPastMealItems, type FoodInput, type MealInput, type MealItemInput } from '@/lib/dataStore';
 import {
   EMPTY_MACRO_STRINGS,
@@ -149,6 +163,12 @@ export function MealComposerTab({
   const [editingFood, setEditingFood] = useState<Food | null>(null);
   const [editingDraftItem, setEditingDraftItem] =
     useState<DraftMealItem | null>(null);
+  const [qtyInputs, setQtyInputs] = useState<Record<string, string>>({});
+
+  // Full meal JSON import modal state
+  const [mealPasteModalOpen, setMealPasteModalOpen] = useState(false);
+  const [rawMealPaste, setRawMealPaste] = useState('');
+  const [mealPasteError, setMealPasteError] = useState('');
 
   // Manual state
   const [manualName, setManualName] = useState('');
@@ -162,6 +182,8 @@ export function MealComposerTab({
   });
   const [saveToCatalog, setSaveToCatalog] = useState(false);
   const [manualCategories, setManualCategories] = useState<string[]>([]);
+  const [manualDefaultQty, setManualDefaultQty] = useState('');
+  const [manualDefaultLabel, setManualDefaultLabel] = useState('');
 
   // History state
   const [historySubMode, setHistorySubMode] = useState<HistorySubMode>('items');
@@ -212,7 +234,7 @@ export function MealComposerTab({
     setSourceMode('catalog');
     setSelectedRecipeId(null);
     setSelectedFoodId(preselectedFoodId);
-    setCatalogQty(food?.ref_basis === 'per_unit' ? '1' : '100');
+    setCatalogQty(food ? String(getDefaultQuantityForFood(food)) : '100');
     onClearPreselectedFood();
   }, [preselectedFoodId, foods, onClearPreselectedFood]);
 
@@ -329,7 +351,7 @@ export function MealComposerTab({
   const handleSelectFood = (food: Food) => {
     setSelectedRecipeId(null);
     setSelectedFoodId(food.id);
-    setCatalogQty(food.ref_basis === 'per_unit' ? '1' : '100');
+    setCatalogQty(String(getDefaultQuantityForFood(food)));
   };
 
   const handleSelectRecipe = (recipe: RecipeWithItems) => {
@@ -385,11 +407,19 @@ export function MealComposerTab({
     setManualSugarSource(normalizeSugarSource(data.sugar_source));
     if (data.ref_basis === 'per_unit') {
       setManualUnit('unité');
-      setManualQty('1');
+      setManualQty(
+        data.default_quantity != null ? String(data.default_quantity) : '1',
+      );
     } else {
       setManualUnit(data.food_type === 'drink' ? 'ml' : 'g');
-      setManualQty('100');
+      setManualQty(
+        data.default_quantity != null ? String(data.default_quantity) : '100',
+      );
     }
+    setManualDefaultQty(
+      data.default_quantity != null ? String(data.default_quantity) : '',
+    );
+    setManualDefaultLabel(data.default_label ?? '');
     if (data.categories.length > 0) setManualCategories(data.categories);
     setManualMacros({
       protein: String(data.protein),
@@ -423,6 +453,20 @@ export function MealComposerTab({
 
     let foodId: string | null = null;
     if (saveToCatalog) {
+      const trimmedDefaultQty = manualDefaultQty.trim();
+      if (trimmedDefaultQty !== '') {
+        const parsedDefaultQty = Number(
+          trimmedDefaultQty.replace(/\s+/g, '').replace(',', '.'),
+        );
+        if (!Number.isFinite(parsedDefaultQty) || parsedDefaultQty <= 0) {
+          onNotify(
+            'La quantité par défaut doit être strictement supérieure à 0 (ou laissée vide).',
+            'error',
+          );
+          return;
+        }
+      }
+      const defaults = normalizeFoodDefaults(trimmedDefaultQty, manualDefaultLabel);
       try {
         const created = await onCreateFood({
           name: trimmedName,
@@ -430,6 +474,8 @@ export function MealComposerTab({
           ref_basis: manualRefBasis,
           sugar_source: manualSugarSource,
           categories: manualCategories,
+          default_quantity: defaults.default_quantity,
+          default_label: defaults.default_label,
           ...manualRefMacros,
         });
         foodId = created.id;
@@ -460,6 +506,8 @@ export function MealComposerTab({
     setManualMacros({ ...EMPTY_MACRO_STRINGS });
     setSaveToCatalog(false);
     setManualCategories([]);
+    setManualDefaultQty('');
+    setManualDefaultLabel('');
     onNotify(
       foodId
         ? `${trimmedName} ajouté au repas et au catalogue partagé.`
@@ -470,6 +518,11 @@ export function MealComposerTab({
 
   const handleAddPastItem = (row: PastMealItemRow) => {
     const macros = extractMacros(row);
+    const anchor = resolveItemMacroAnchor({
+      quantity: row.quantity,
+      unit: row.unit,
+      ...macros,
+    });
     const draft: DraftMealItem = {
       clientId: generateClientId(),
       food_id: row.food_id,
@@ -481,8 +534,8 @@ export function MealComposerTab({
       is_exact: row.is_exact,
       sugar_source: normalizeSugarSource(row.sugar_source),
       ...macros,
-      baseQuantity: row.quantity > 0 ? row.quantity : 1,
-      baseMacros: macros,
+      baseQuantity: anchor.anchorQuantity,
+      baseMacros: anchor.anchorMacros,
     };
     setDraftItems((prev) => [...prev, draft]);
     onNotify(`${row.name} ajouté au repas.`, 'success');
@@ -491,6 +544,7 @@ export function MealComposerTab({
   const handleLoadPastMeal = (meal: MealWithItems) => {
     const loaded = meal.items.map((it) => buildDraftMealItemFromMealItem(it));
     setDraftItems(loaded);
+    setQtyInputs({});
     setMealTitle(meal.title ?? '');
     setNote(meal.note ?? '');
     setIsExact(meal.is_exact);
@@ -498,18 +552,79 @@ export function MealComposerTab({
   };
 
   const handleDraftQtyChange = (clientId: string, rawQty: string) => {
+    setQtyInputs((prev) => ({ ...prev, [clientId]: rawQty }));
     const newQty = parseDecimalInput(rawQty);
     setDraftItems((prev) =>
-      prev.map((item) => {
-        if (item.clientId !== clientId) return item;
-        const scaled = rescaleItemMacros(item.baseQuantity, item.baseMacros, newQty);
-        return { ...item, quantity: newQty, ...scaled };
-      }),
+      prev.map((item) =>
+        item.clientId === clientId ? updateDraftItemQuantity(item, newQty) : item,
+      ),
     );
+  };
+
+  const handleDraftQtyBlur = (clientId: string) => {
+    setQtyInputs((prev) => {
+      if (!(clientId in prev)) return prev;
+      const next = { ...prev };
+      delete next[clientId];
+      return next;
+    });
   };
 
   const handleRemoveDraftItem = (clientId: string) => {
     setDraftItems((prev) => prev.filter((item) => item.clientId !== clientId));
+    handleDraftQtyBlur(clientId);
+  };
+
+  const handleCopyMealPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(AI_MEAL_JSON_PROMPT);
+      onNotify('Prompt repas IA copié dans le presse-papiers.', 'success');
+    } catch {
+      onNotify("Impossible d'accéder au presse-papiers.", 'error');
+    }
+  };
+
+  const handleApplyMealJson = (text: string): boolean => {
+    const result = parseMealJsonImport(text);
+    if (!result.ok) {
+      setMealPasteError(result.error);
+      onNotify(result.error, 'error');
+      return false;
+    }
+
+    const merged = mergeMealJsonImportIntoDraft({
+      existingItems: draftItems,
+      existingTitle: mealTitle,
+      existingIsExact: isExact,
+      imported: result.data,
+    });
+
+    setDraftItems(merged.items);
+    setMealTitle(merged.mealTitle);
+    setIsExact(merged.isExact);
+    setMealPasteError('');
+    setRawMealPaste('');
+    setMealPasteModalOpen(false);
+    onNotify(formatMealImportToast(merged), 'success');
+    return true;
+  };
+
+  const handlePasteMealJson = async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text.trim()) {
+        setMealPasteModalOpen(true);
+        return;
+      }
+      const ok = handleApplyMealJson(text);
+      if (!ok) {
+        setRawMealPaste(text);
+        setMealPasteModalOpen(true);
+      }
+    } catch {
+      // Clipboard API unavailable/denied on some mobile browsers: open manual paste modal
+      setMealPasteModalOpen(true);
+    }
   };
 
   const handleSaveCurrentMeal = async () => {
@@ -542,6 +657,7 @@ export function MealComposerTab({
         })),
       );
       setDraftItems([]);
+      setQtyInputs({});
       setMealTitle('');
       setNote('');
       setTimeHHmm(getCurrentLocalTime());
@@ -627,11 +743,31 @@ export function MealComposerTab({
 
       {/* 2. Composer mon repas */}
       <section className="rounded-3xl border border-[#27272a] bg-[#121216] p-4">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-white">Composer mon repas</h2>
-          <span className="rounded-full border border-[#27272a] bg-zinc-900 px-2.5 py-0.5 text-[10px] font-medium text-zinc-400">
-            {draftItems.length} élément{draftItems.length > 1 ? 's' : ''}
-          </span>
+        <div className="mb-3 space-y-2">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-white">Composer mon repas</h2>
+            <span className="rounded-full border border-[#27272a] bg-zinc-900 px-2.5 py-0.5 text-[10px] font-medium text-zinc-400">
+              {draftItems.length} élément{draftItems.length > 1 ? 's' : ''}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleCopyMealPrompt}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#27272a] bg-zinc-900 px-2.5 py-1.5 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-600"
+            >
+              <Copy className="h-3 w-3 text-[#10b981]" />
+              Copier prompt repas
+            </button>
+            <button
+              type="button"
+              onClick={handlePasteMealJson}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#27272a] bg-zinc-900 px-2.5 py-1.5 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-600"
+            >
+              <ClipboardPaste className="h-3 w-3 text-[#38bdf8]" />
+              Coller repas JSON
+            </button>
+          </div>
         </div>
 
         {draftItems.length === 0 ? (
@@ -689,12 +825,13 @@ export function MealComposerTab({
                       <input
                         type="text"
                         inputMode="decimal"
-                        value={String(item.quantity)}
+                        value={qtyInputs[item.clientId] ?? String(item.quantity)}
                         onChange={(e) =>
                           handleDraftQtyChange(item.clientId, e.target.value)
                         }
+                        onBlur={() => handleDraftQtyBlur(item.clientId)}
                         aria-label={`Quantité pour ${item.name}`}
-                        className="w-12 bg-transparent text-right text-xs font-semibold tabular-nums text-white outline-none"
+                        className="w-16 bg-transparent text-right text-[16px] font-semibold tabular-nums text-white outline-none"
                       />
                       <span className="ml-1 text-[10px] text-zinc-400">
                         {item.unit}
@@ -916,9 +1053,20 @@ export function MealComposerTab({
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-xs font-semibold text-white">
-                          {food.name}
-                        </span>
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span className="truncate text-xs font-semibold text-white">
+                            {food.name}
+                          </span>
+                          {(() => {
+                            const defaultBadge = formatFoodDefaultBadge(food);
+                            if (!defaultBadge) return null;
+                            return (
+                              <span className="shrink-0 text-[10px] font-medium tabular-nums text-zinc-400">
+                                {defaultBadge}
+                              </span>
+                            );
+                          })()}
+                        </div>
                         <div className="flex shrink-0 items-center gap-1">
                           <span className="text-[10px] text-zinc-500">
                             {food.ref_basis === 'per_unit'
@@ -1156,24 +1304,64 @@ export function MealComposerTab({
                 Enregistrer aussi dans le catalogue partagé
               </label>
               {saveToCatalog && (
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {FOOD_CATEGORIES.map((cat) => {
-                    const active = manualCategories.includes(cat);
-                    return (
-                      <button
-                        key={cat}
-                        type="button"
-                        onClick={() => toggleManualCategory(cat)}
-                        className={`rounded-full border px-2.5 py-0.5 text-[10px] font-medium ${
-                          active
-                            ? 'border-[#10b981] bg-[#10b981]/20 text-[#10b981]'
-                            : 'border-[#27272a] bg-zinc-900 text-zinc-400'
-                        }`}
-                      >
-                        {cat}
-                      </button>
-                    );
-                  })}
+                <div className="space-y-2.5 pt-1">
+                  <div className="flex flex-wrap gap-1.5">
+                    {FOOD_CATEGORIES.map((cat) => {
+                      const active = manualCategories.includes(cat);
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => toggleManualCategory(cat)}
+                          className={`rounded-full border px-2.5 py-0.5 text-[10px] font-medium ${
+                            active
+                              ? 'border-[#10b981] bg-[#10b981]/20 text-[#10b981]'
+                              : 'border-[#27272a] bg-zinc-900 text-zinc-400'
+                          }`}
+                        >
+                          {cat}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="mb-1 block text-[10px] font-medium text-zinc-500">
+                        Quantité par défaut
+                      </label>
+                      <div className="flex items-center gap-1.5 rounded-xl border border-[#27272a] bg-zinc-950 px-2.5 py-1.5 focus-within:border-[#10b981]">
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={manualDefaultQty}
+                          onChange={(e) => setManualDefaultQty(e.target.value)}
+                          placeholder="ex. 250"
+                          className="w-full bg-transparent text-[16px] font-semibold tabular-nums text-white placeholder-zinc-600 outline-none"
+                        />
+                        <span className="shrink-0 text-[10px] text-zinc-400">
+                          {manualRefBasis === 'per_unit'
+                            ? 'unité'
+                            : manualFoodType === 'drink'
+                              ? 'ml'
+                              : 'g'}
+                        </span>
+                      </div>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[10px] font-medium text-zinc-500">
+                        Mini-label portion
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={MAX_FOOD_DEFAULT_LABEL_LENGTH}
+                        value={manualDefaultLabel}
+                        disabled={!manualDefaultQty.trim()}
+                        onChange={(e) => setManualDefaultLabel(e.target.value)}
+                        placeholder="ex. 1 canette"
+                        className="w-full rounded-xl border border-[#27272a] bg-zinc-950 px-2.5 py-1.5 text-[16px] text-white placeholder-zinc-600 outline-none focus:border-[#10b981] disabled:opacity-40"
+                      />
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
@@ -1443,10 +1631,73 @@ export function MealComposerTab({
                 : it,
             ),
           );
+          handleDraftQtyBlur(targetId);
           onNotify('Macros mises à jour pour cette entrée.', 'success');
         }}
         onNotify={onNotify}
       />
+
+      {mealPasteModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-3 backdrop-blur-sm sm:items-center">
+          <div className="w-full max-w-md rounded-3xl border border-[#27272a] bg-[#121216] p-4 shadow-2xl">
+            <div className="mb-2 flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-white">
+                Coller le JSON du repas complet
+              </h3>
+              <button
+                type="button"
+                aria-label="Fermer"
+                onClick={() => {
+                  setMealPasteModalOpen(false);
+                  setMealPasteError('');
+                }}
+                className="rounded-xl p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            {draftItems.length > 0 && (
+              <p className="mb-2 text-[11px] text-zinc-400">
+                Les aliments importés seront ajoutés à la suite des{' '}
+                {draftItems.length} élément{draftItems.length > 1 ? 's' : ''} déjà
+                présents.
+              </p>
+            )}
+            <textarea
+              rows={8}
+              value={rawMealPaste}
+              onChange={(e) => {
+                setRawMealPaste(e.target.value);
+                setMealPasteError('');
+              }}
+              placeholder='{"meal_name":"Poulet et riz","items":[{"name":"Blanc de poulet cuit","food_type":"solid","ref_basis":"per_100","quantity":180,"unit":"g","is_exact":false,"sugar_source":"natural","protein":31,"calories":165,"carbs":0,"sugars":0,"fat":3.6,"saturated_fat":1,"fiber":0,"salt":0.1}]}'
+              className="w-full rounded-2xl border border-[#27272a] bg-zinc-950 p-3 font-mono text-[16px] leading-snug text-zinc-100 placeholder-zinc-600 outline-none focus:border-[#10b981]"
+            />
+            {mealPasteError && (
+              <p className="mt-2 text-xs text-red-400">{mealPasteError}</p>
+            )}
+            <div className="mt-3 flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMealPasteModalOpen(false);
+                  setMealPasteError('');
+                }}
+                className="flex-1 rounded-2xl border border-[#27272a] bg-zinc-900 py-2.5 text-xs font-semibold text-zinc-300"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                onClick={() => handleApplyMealJson(rawMealPaste)}
+                className="flex-1 rounded-2xl bg-[#10b981] py-2.5 text-xs font-semibold text-black"
+              >
+                {draftItems.length > 0 ? 'Ajouter à la suite' : 'Importer le repas'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

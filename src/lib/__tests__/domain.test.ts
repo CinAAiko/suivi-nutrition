@@ -10,18 +10,39 @@ import {
 } from '../dates';
 import {
   applyManualMacroEdit,
+  areUnitsCompatibleForProRata,
+  buildAnchorFromQuantityAndMacros,
+  buildDraftMealItemFromFood,
   buildMealItemsFromRecipe,
   calculateProRataMacros,
   computeAddedSugars,
   computeFoodCascadeMacros,
   computeRecipeStats,
   filterAndSortFoods,
+  formatFoodDefaultBadge,
+  getDefaultQuantityForFood,
+  normalizeFoodDefaults,
+  normalizeFoodType,
   normalizePastItemToManualDraft,
   parseDecimalInput,
   rescaleItemMacros,
+  resolveItemMacroAnchor,
   sumAddedSugars,
+  updateDraftItemQuantity,
 } from '../nutrition';
-import { AI_FOOD_JSON_PROMPT, parseAiFoodJson } from '../aiJson';
+import { validateBackupPayload } from '../dataStore';
+import {
+  AI_FOOD_JSON_PROMPT,
+  AI_ITEM_UPDATE_JSON_PROMPT,
+  AI_MEAL_JSON_PROMPT,
+  applyItemUpdateJsonToModalState,
+  buildDraftMealItemsFromMealJson,
+  formatMealImportToast,
+  mergeMealJsonImportIntoDraft,
+  parseAiFoodJson,
+  parseItemUpdateJsonImport,
+  parseMealJsonImport,
+} from '../aiJson';
 import {
   calculateBMR,
   calculateDailyBaseline,
@@ -211,6 +232,8 @@ describe('nutrition', () => {
         categories: ['Protéiné'],
         ref_basis: 'per_100',
         sugar_source: 'natural',
+        default_quantity: null,
+        default_label: null,
         protein: 10,
         calories: 60,
         carbs: 4,
@@ -228,6 +251,8 @@ describe('nutrition', () => {
         categories: ['Plaisir Solide'],
         ref_basis: 'per_100',
         sugar_source: 'natural',
+        default_quantity: null,
+        default_label: null,
         protein: 21,
         calories: 579,
         carbs: 22,
@@ -245,6 +270,8 @@ describe('nutrition', () => {
         categories: ['Plaisir Boisson'],
         ref_basis: 'per_100',
         sugar_source: 'added',
+        default_quantity: null,
+        default_label: null,
         protein: 2,
         calories: 120,
         carbs: 18,
@@ -1051,5 +1078,1000 @@ describe('sugar_source & computeAddedSugars', () => {
       { sugars: 10, sugar_source: 'added' },   // 10
     ]);
     assert.equal(total, 16);
+  });
+});
+
+describe('aiJson - meal import', () => {
+  const sampleOilItem = {
+    name: 'Huile de cuisson (olive estimée)',
+    food_type: 'solid',
+    ref_basis: 'per_100',
+    quantity: 15,
+    unit: 'g',
+    is_exact: false,
+    sugar_source: 'natural',
+    protein: 0,
+    calories: 884,
+    carbs: 0,
+    sugars: 0,
+    fat: 100,
+    saturated_fat: 14,
+    fiber: 0,
+    salt: 0,
+  };
+
+  const sampleChickenItem = {
+    name: 'Blanc de poulet cuit',
+    food_type: 'solid',
+    ref_basis: 'per_100',
+    quantity: 180,
+    unit: 'g',
+    is_exact: false,
+    sugar_source: 'natural',
+    protein: 31,
+    calories: 165,
+    carbs: 0,
+    sugars: 0,
+    fat: 3.6,
+    saturated_fat: 1,
+    fiber: 0,
+    salt: 0.1,
+  };
+
+  it('parses valid meal JSON with meal_name, without meal_name, inside markdown fences, and defaults missing optional keys', () => {
+    const fenced = [
+      '```json',
+      JSON.stringify({
+        meal_name: 'Poulet poêlé et huile',
+        items: [
+          { ...sampleChickenItem, categories: ['Protéiné'] },
+          sampleOilItem,
+        ],
+      }),
+      '```',
+    ].join('\n');
+
+    const res1 = parseMealJsonImport(fenced);
+    assert.equal(res1.ok, true);
+    if (res1.ok) {
+      assert.equal(res1.data.mealName, 'Poulet poêlé et huile');
+      assert.equal(res1.data.items.length, 2);
+      assert.equal(res1.data.items[0].name, 'Blanc de poulet cuit');
+      assert.equal(res1.data.items[1].quantity, 15);
+    }
+
+    // Without meal_name, without sugar_source (-> 'added'), without is_exact (-> false)
+    const minimalItem = {
+      name: 'Tartine confiture',
+      food_type: 'solid',
+      ref_basis: 'per_unit',
+      quantity: 2,
+      unit: 'unité',
+      protein: 2,
+      calories: 110,
+      carbs: 22,
+      sugars: 12,
+      fat: 1,
+      saturated_fat: 0.2,
+      fiber: 1,
+      salt: 0.3,
+    };
+    const res2 = parseMealJsonImport(JSON.stringify({ items: [minimalItem] }));
+    assert.equal(res2.ok, true);
+    if (res2.ok) {
+      assert.equal(res2.data.mealName, null);
+      assert.equal(res2.data.items.length, 1);
+      assert.equal(res2.data.items[0].sugar_source, 'added');
+      assert.equal(res2.data.items[0].is_exact, false);
+      assert.equal(res2.data.items[0].ref_basis, 'per_unit');
+      assert.equal(res2.data.items[0].unit, 'unité');
+    }
+  });
+
+  it('strictly rejects invalid payloads, mismatches, and single-food JSON with an explicit message', () => {
+    assert.equal(parseMealJsonImport('').ok, false);
+    assert.equal(parseMealJsonImport('not json').ok, false);
+    assert.equal(parseMealJsonImport('[]').ok, false);
+    assert.equal(parseMealJsonImport(JSON.stringify({ items: [] })).ok, false);
+
+    // Explicit single-food JSON rejection
+    const singleFood = parseMealJsonImport(
+      JSON.stringify({ name: 'Pomme', calories: 52, protein: 0.3 }),
+    );
+    assert.equal(singleFood.ok, false);
+    if (!singleFood.ok) {
+      assert.equal(
+        singleFood.error,
+        "Ce JSON décrit un seul aliment. Utilise l'onglet Manuel ou un JSON de repas avec { meal_name, items }.",
+      );
+    }
+
+    // quantity <= 0
+    assert.equal(
+      parseMealJsonImport(
+        JSON.stringify({ items: [{ ...sampleChickenItem, quantity: 0 }] }),
+      ).ok,
+      false,
+    );
+    assert.equal(
+      parseMealJsonImport(
+        JSON.stringify({ items: [{ ...sampleChickenItem, quantity: -10 }] }),
+      ).ok,
+      false,
+    );
+
+    // Negative or non-numeric macro
+    assert.equal(
+      parseMealJsonImport(
+        JSON.stringify({ items: [{ ...sampleChickenItem, fat: -1 }] }),
+      ).ok,
+      false,
+    );
+    assert.equal(
+      parseMealJsonImport(
+        JSON.stringify({ items: [{ ...sampleChickenItem, protein: '31' }] }),
+      ).ok,
+      false,
+    );
+
+    // 'liquid' is silently normalized to 'drink' across parsers
+    const liquidInMeal = parseMealJsonImport(
+      JSON.stringify({
+        items: [
+          {
+            ...sampleChickenItem,
+            food_type: 'liquid',
+            unit: 'ml',
+          },
+        ],
+      }),
+    );
+    assert.equal(liquidInMeal.ok, true);
+    if (liquidInMeal.ok) {
+      assert.equal(liquidInMeal.data.items[0].food_type, 'drink');
+    }
+
+    // Invalid enums
+    assert.equal(
+      parseMealJsonImport(
+        JSON.stringify({ items: [{ ...sampleChickenItem, food_type: 'gel' }] }),
+      ).ok,
+      false,
+    );
+    assert.equal(
+      parseMealJsonImport(
+        JSON.stringify({ items: [{ ...sampleChickenItem, ref_basis: 'per_serving' }] }),
+      ).ok,
+      false,
+    );
+    assert.equal(
+      parseMealJsonImport(
+        JSON.stringify({ items: [{ ...sampleChickenItem, unit: 'portion' }] }),
+      ).ok,
+      false,
+    );
+    assert.equal(
+      parseMealJsonImport(
+        JSON.stringify({ items: [{ ...sampleChickenItem, sugar_source: 'unknown' }] }),
+      ).ok,
+      false,
+    );
+
+    // Coherence between ref_basis and unit
+    assert.equal(
+      parseMealJsonImport(
+        JSON.stringify({
+          items: [{ ...sampleChickenItem, ref_basis: 'per_unit', unit: 'g' }],
+        }),
+      ).ok,
+      false,
+    );
+    assert.equal(
+      parseMealJsonImport(
+        JSON.stringify({
+          items: [{ ...sampleChickenItem, ref_basis: 'per_100', unit: 'unité' }],
+        }),
+      ).ok,
+      false,
+    );
+  });
+
+  it('appends imported items to an existing draft without replacing items, title, or estimation flag', () => {
+    const exactParsed = parseMealJsonImport(
+      JSON.stringify({
+        meal_name: 'Déjeuner importé',
+        items: [{ ...sampleChickenItem, is_exact: true }],
+      }),
+    );
+    assert.equal(exactParsed.ok, true);
+    if (!exactParsed.ok) return;
+
+    // 1. Empty draft with all-exact import -> fills title, isExact = true
+    const emptyMerge = mergeMealJsonImportIntoDraft({
+      existingItems: [],
+      existingTitle: '',
+      existingIsExact: false,
+      imported: exactParsed.data,
+    });
+    assert.equal(emptyMerge.wasEmptyDraft, true);
+    assert.equal(emptyMerge.items.length, 1);
+    assert.equal(emptyMerge.mealTitle, 'Déjeuner importé');
+    assert.equal(emptyMerge.isExact, true);
+    assert.equal(emptyMerge.items[0].food_id, null);
+    assert.equal(emptyMerge.items[0].recipe_id, null);
+    assert.equal(formatMealImportToast(emptyMerge), 'Repas importé : 1 aliment');
+
+    // 1b. Empty draft WITH existing title -> keeps existing title untouched
+    const emptyDraftWithTitle = mergeMealJsonImportIntoDraft({
+      existingItems: [],
+      existingTitle: 'Petit-déjeuner perso',
+      existingIsExact: true,
+      imported: exactParsed.data,
+    });
+    assert.equal(emptyDraftWithTitle.mealTitle, 'Petit-déjeuner perso');
+
+    // 2. Existing draft with title & already exact + estimated import -> appends, keeps title, switches isExact to false
+    const estParsed = parseMealJsonImport(
+      JSON.stringify({
+        meal_name: 'Autre titre ignoré',
+        items: [sampleChickenItem, sampleOilItem],
+      }),
+    );
+    assert.equal(estParsed.ok, true);
+    if (!estParsed.ok) return;
+
+    const appendMerge = mergeMealJsonImportIntoDraft({
+      existingItems: emptyMerge.items,
+      existingTitle: 'Mon titre existant',
+      existingIsExact: true,
+      imported: estParsed.data,
+    });
+    assert.equal(appendMerge.wasEmptyDraft, false);
+    assert.equal(appendMerge.items.length, 3);
+    assert.equal(appendMerge.items[0].clientId, emptyMerge.items[0].clientId);
+    assert.equal(appendMerge.mealTitle, 'Mon titre existant');
+    assert.equal(appendMerge.isExact, false);
+    assert.equal(
+      formatMealImportToast(appendMerge),
+      '2 aliments ajoutés à la suite du repas (dont estimation)',
+    );
+
+    // 3. Double paste of same JSON yields distinct clientIds
+    const secondPaste = mergeMealJsonImportIntoDraft({
+      existingItems: appendMerge.items,
+      existingTitle: '',
+      existingIsExact: false,
+      imported: exactParsed.data,
+    });
+    const ids = secondPaste.items.map((it) => it.clientId);
+    assert.equal(new Set(ids).size, ids.length);
+    assert.equal(secondPaste.isExact, false); // keeps existing false even when new import is exact
+    assert.equal(secondPaste.mealTitle, 'Déjeuner importé'); // fills empty title
+  });
+
+  it('computes exact pro rata macros and preserves baseQuantity/baseMacros for later rescaling', () => {
+    const parsed = parseMealJsonImport(
+      JSON.stringify({
+        meal_name: 'Huile et oeufs',
+        items: [
+          sampleOilItem,
+          {
+            name: 'Oeuf dur',
+            food_type: 'solid',
+            ref_basis: 'per_unit',
+            quantity: 2,
+            unit: 'unité',
+            is_exact: true,
+            sugar_source: 'natural',
+            protein: 6.3,
+            calories: 77,
+            carbs: 0.6,
+            sugars: 0.5,
+            fat: 5.3,
+            saturated_fat: 1.6,
+            fiber: 0,
+            salt: 0.12,
+          },
+        ],
+      }),
+    );
+    assert.equal(parsed.ok, true);
+    if (!parsed.ok) return;
+
+    const draftItems = buildDraftMealItemsFromMealJson(parsed.data);
+    const oil = draftItems[0];
+    // scaleMacros rounds calories to 0 decimals: 884 * 0.15 = 132.6 -> 133 kcal
+    assert.equal(oil.baseQuantity, 100);
+    assert.equal(oil.baseMacros.calories, 884);
+    assert.equal(oil.baseMacros.fat, 100);
+    assert.equal(oil.baseMacros.saturated_fat, 14);
+    assert.equal(oil.calories, 133);
+    assert.equal(oil.fat, 15);
+    assert.equal(oil.saturated_fat, 2.1);
+
+    // Rescaling oil to 0 then 30g stays exact using stored baseQuantity/baseMacros
+    assert.equal(rescaleItemMacros(oil.baseQuantity, oil.baseMacros, 0).fat, 0);
+    const oil30 = rescaleItemMacros(oil.baseQuantity, oil.baseMacros, 30);
+    assert.equal(oil30.fat, 30);
+    assert.equal(oil30.saturated_fat, 4.2);
+
+    const eggs = draftItems[1];
+    assert.equal(eggs.baseQuantity, 1);
+    assert.equal(eggs.baseMacros.calories, 77);
+    assert.equal(eggs.calories, 154);
+    assert.equal(eggs.protein, 12.6);
+    assert.equal(eggs.salt, 0.24);
+    assert.equal(rescaleItemMacros(eggs.baseQuantity, eggs.baseMacros, 3).calories, 231);
+  });
+
+  it('includes all strict rules in AI_MEAL_JSON_PROMPT and forbids micronutrients', () => {
+    assert.match(AI_MEAL_JSON_PROMPT, /meal_name/);
+    assert.match(AI_MEAL_JSON_PROMPT, /"items"/);
+    assert.match(AI_MEAL_JSON_PROMPT, /"food_type"/);
+    assert.match(AI_MEAL_JSON_PROMPT, /"solid"/);
+    assert.match(AI_MEAL_JSON_PROMPT, /"drink"/);
+    assert.match(AI_MEAL_JSON_PROMPT, /jamais "liquid"/i);
+    assert.match(AI_MEAL_JSON_PROMPT, /per_100/);
+    assert.match(AI_MEAL_JSON_PROMPT, /per_unit/);
+    assert.match(AI_MEAL_JSON_PROMPT, /fourchette haute/i);
+    assert.match(AI_MEAL_JSON_PROMPT, /protein/);
+    assert.match(AI_MEAL_JSON_PROMPT, /fiber/);
+    assert.match(AI_MEAL_JSON_PROMPT, /saturated_fat/);
+    assert.match(AI_MEAL_JSON_PROMPT, /Huile de cuisson \(olive estimée\)/);
+    assert.match(AI_MEAL_JSON_PROMPT, /"quantity": 15/);
+    assert.match(AI_MEAL_JSON_PROMPT, /"calories": 884/);
+    assert.match(AI_MEAL_JSON_PROMPT, /4 × protein \+ 4 × carbs \+ 9 × fat ≈ calories/);
+    assert.doesNotMatch(
+      AI_MEAL_JSON_PROMPT,
+      /vitamin|iron|calcium|magnesium|zinc/i,
+    );
+  });
+});
+
+describe('item edit: normalizeFoodType, pro rata anchor, JSON update & undo', () => {
+  const sampleUpdatePayload = {
+    food_type: 'solid',
+    ref_basis: 'per_100',
+    sugar_source: 'natural',
+    protein: 20,
+    calories: 160,
+    carbs: 10,
+    sugars: 2,
+    fat: 4,
+    saturated_fat: 1,
+    fiber: 3,
+    salt: 0.5,
+  };
+
+  it('normalizes food_type silently ("liquid" -> "drink") and rejects invalid values', () => {
+    assert.equal(normalizeFoodType('solid'), 'solid');
+    assert.equal(normalizeFoodType('drink'), 'drink');
+    assert.equal(normalizeFoodType('liquid'), 'drink');
+    assert.equal(normalizeFoodType(' Liquid '), 'drink');
+    assert.equal(normalizeFoodType('SOLID'), 'solid');
+    assert.equal(normalizeFoodType('gel'), null);
+    assert.equal(normalizeFoodType(123), null);
+    assert.equal(normalizeFoodType(null), null);
+    assert.equal(normalizeFoodType(undefined), null);
+
+    // Also verifies existing single-food parser uses normalizeFoodType
+    const manualLiquid = parseAiFoodJson(
+      JSON.stringify({
+        name: 'Jus orange',
+        food_type: 'liquid',
+        ref_basis: 'per_100',
+        calories: 45,
+      }),
+    );
+    assert.equal(manualLiquid.ok, true);
+    if (manualLiquid.ok) {
+      assert.equal(manualLiquid.data.food_type, 'drink');
+    }
+  });
+
+  it('parses targeted item update JSON (11 keys, fences, liquid->drink, defaults, ignores extras, rejects meal/invalid)', () => {
+    // Minimal 11 keys inside markdown fences with 'liquid'
+    const fenced = [
+      '```json',
+      JSON.stringify({
+        ...sampleUpdatePayload,
+        food_type: ' Liquid ',
+      }),
+      '```',
+    ].join('\n');
+    const res1 = parseItemUpdateJsonImport(fenced);
+    assert.equal(res1.ok, true);
+    if (res1.ok) {
+      assert.equal(res1.data.food_type, 'drink');
+      assert.equal(res1.data.ref_basis, 'per_100');
+      assert.equal(res1.data.sugar_source, 'natural');
+      assert.equal(res1.data.calories, 160);
+    }
+
+    // Without sugar_source (-> 'added') and without ref_basis (-> null), with extra keys ignored
+    const legacy = parseItemUpdateJsonImport(
+      JSON.stringify({
+        name: 'Ignoré',
+        categories: ['Repas'],
+        quantity: 999,
+        unit: 'g',
+        is_exact: true,
+        food_type: 'solid',
+        protein: 10,
+        calories: 100,
+        carbs: 10,
+        sugars: 5,
+        fat: 2,
+        saturated_fat: 0.5,
+        fiber: 1,
+        salt: 0.2,
+      }),
+    );
+    assert.equal(legacy.ok, true);
+    if (legacy.ok) {
+      assert.equal(legacy.data.sugar_source, 'added');
+      assert.equal(legacy.data.ref_basis, null);
+      assert.equal('name' in legacy.data, false);
+      assert.equal('quantity' in legacy.data, false);
+    }
+
+    // Rejects full meal JSON with items array
+    const mealPayload = parseItemUpdateJsonImport(
+      JSON.stringify({ meal_name: 'Repas', items: [sampleUpdatePayload] }),
+    );
+    assert.equal(mealPayload.ok, false);
+    if (!mealPayload.ok) {
+      assert.match(mealPayload.error, /repas complet/i);
+    }
+
+    // Rejects negative / NaN / string macros
+    assert.equal(
+      parseItemUpdateJsonImport(
+        JSON.stringify({ ...sampleUpdatePayload, fat: -0.1 }),
+      ).ok,
+      false,
+    );
+    assert.equal(
+      parseItemUpdateJsonImport(
+        JSON.stringify({ ...sampleUpdatePayload, protein: '20' }),
+      ).ok,
+      false,
+    );
+    assert.equal(
+      parseItemUpdateJsonImport(
+        JSON.stringify({ ...sampleUpdatePayload, food_type: 'gel' }),
+      ).ok,
+      false,
+    );
+  });
+
+  it('enforces ref_basis compatibility vs current modal unit', () => {
+    const baseState = {
+      foodType: 'solid' as const,
+      sugarSource: 'added' as const,
+      macros: {
+        protein: '10',
+        calories: '100',
+        carbs: '10',
+        sugars: '2',
+        fat: '2',
+        saturated_fat: '0.5',
+        fiber: '1',
+        salt: '0.1',
+      },
+      anchorQuantity: 100,
+      anchorMacros: {
+        protein: 10,
+        calories: 100,
+        carbs: 10,
+        sugars: 2,
+        fat: 2,
+        saturated_fat: 0.5,
+        fiber: 1,
+        salt: 0.1,
+      },
+      recalculateProRata: true,
+    };
+
+    const per100 = parseItemUpdateJsonImport(JSON.stringify(sampleUpdatePayload));
+    assert.equal(per100.ok, true);
+    if (!per100.ok) return;
+
+    // Compatible: per_100 on 180 g
+    const okGrams = applyItemUpdateJsonToModalState({
+      currentState: baseState,
+      currentQuantity: 180,
+      currentUnit: 'g',
+      imported: per100.data,
+    });
+    assert.equal(okGrams.ok, true);
+    if (okGrams.ok) {
+      assert.equal(okGrams.nextState.anchorQuantity, 100);
+      assert.equal(okGrams.nextState.macros.calories, '288'); // 160 * 1.8
+      assert.equal(okGrams.nextState.macros.protein, '36'); // 20 * 1.8
+    }
+
+    // Incompatible: per_100 on 2 unités
+    const badUnits = applyItemUpdateJsonToModalState({
+      currentState: baseState,
+      currentQuantity: 2,
+      currentUnit: 'unité',
+      imported: per100.data,
+    });
+    assert.equal(badUnits.ok, false);
+    if (!badUnits.ok) {
+      assert.match(badUnits.error, /Base incompatible.*100 g\/ml/i);
+    }
+
+    const perUnit = parseItemUpdateJsonImport(
+      JSON.stringify({ ...sampleUpdatePayload, ref_basis: 'per_unit', calories: 75 }),
+    );
+    assert.equal(perUnit.ok, true);
+    if (!perUnit.ok) return;
+
+    // Compatible: per_unit on 2 unités
+    const okUnits = applyItemUpdateJsonToModalState({
+      currentState: baseState,
+      currentQuantity: 2,
+      currentUnit: 'unité',
+      imported: perUnit.data,
+    });
+    assert.equal(okUnits.ok, true);
+    if (okUnits.ok) {
+      assert.equal(okUnits.nextState.anchorQuantity, 1);
+      assert.equal(okUnits.nextState.macros.calories, '150'); // 75 * 2
+    }
+
+    // Incompatible: per_unit on 180 g
+    const badGrams = applyItemUpdateJsonToModalState({
+      currentState: baseState,
+      currentQuantity: 180,
+      currentUnit: 'g',
+      imported: perUnit.data,
+    });
+    assert.equal(badGrams.ok, false);
+    if (!badGrams.ok) {
+      assert.match(badGrams.error, /Base incompatible.*1 unité/i);
+    }
+  });
+
+  it('rescales losslessly across 0, hydrates missing anchors, updates anchor on manual edit, and preserves anchor after modal save', () => {
+    // 1. Unit compatibility check
+    assert.equal(areUnitsCompatibleForProRata('g', 'ml'), true);
+    assert.equal(areUnitsCompatibleForProRata('unité', 'portion'), true);
+    assert.equal(areUnitsCompatibleForProRata('g', 'unité'), false);
+    assert.equal(areUnitsCompatibleForProRata('ml', 'portion'), false);
+
+    // 2. Hydrates missing/invalid baseQuantity before rescaling
+    const unhydrated = {
+      name: 'Riz cuit',
+      food_type: 'solid' as const,
+      quantity: 200,
+      unit: 'g',
+      is_exact: true,
+      sugar_source: 'natural' as const,
+      protein: 6,
+      calories: 260,
+      carbs: 56,
+      sugars: 0,
+      fat: 0.6,
+      saturated_fat: 0.2,
+      fiber: 1,
+      salt: 0,
+      baseQuantity: 0, // missing / invalid guardrail
+      baseMacros: {
+        protein: 0,
+        calories: 0,
+        carbs: 0,
+        sugars: 0,
+        fat: 0,
+        saturated_fat: 0,
+        fiber: 0,
+        salt: 0,
+      },
+    };
+    const atZero = updateDraftItemQuantity(unhydrated, 0);
+    assert.equal(atZero.calories, 0);
+    assert.equal(atZero.baseQuantity, 100);
+    assert.equal(atZero.baseMacros.calories, 130); // hydrated per 100 g
+
+    const at250 = updateDraftItemQuantity(atZero, 250);
+    assert.equal(at250.calories, 325);
+    assert.equal(at250.protein, 7.5);
+    assert.equal(at250.baseQuantity, 100);
+
+    // 3. Manual macro edit updates anchor (e.g. 200 g -> 400 kcal => 200 kcal / 100 g)
+    const editedAnchor = buildAnchorFromQuantityAndMacros(
+      200,
+      'g',
+      {
+        protein: 40,
+        calories: 400,
+        carbs: 20,
+        sugars: 2,
+        fat: 10,
+        saturated_fat: 2,
+        fiber: 4,
+        salt: 1,
+      },
+    );
+    assert.equal(editedAnchor.anchorQuantity, 100);
+    assert.equal(editedAnchor.anchorMacros.calories, 200);
+
+    // 4. applyManualMacroEdit preserves explicit anchor from EditItemMacrosModal -> inline quick qty edit
+    const savedFromModal = applyManualMacroEdit(at250, {
+      name: 'Riz enrichi',
+      food_type: 'solid',
+      quantity: 200,
+      unit: 'g',
+      is_exact: false,
+      sugar_source: 'mixed',
+      protein: 40,
+      calories: 400,
+      carbs: 20,
+      sugars: 2,
+      fat: 10,
+      saturated_fat: 2,
+      fiber: 4,
+      salt: 1,
+      baseQuantity: editedAnchor.anchorQuantity,
+      baseMacros: editedAnchor.anchorMacros,
+    });
+    assert.equal(savedFromModal.baseQuantity, 100);
+    assert.equal(savedFromModal.baseMacros.calories, 200);
+    const afterQuickEdit = updateDraftItemQuantity(savedFromModal, 150);
+    assert.equal(afterQuickEdit.calories, 300);
+    assert.equal(afterQuickEdit.protein, 30);
+
+    // 5. resolveItemMacroAnchor normalizes existing g item cleanly
+    const resolved = resolveItemMacroAnchor({
+      quantity: 150,
+      unit: 'g',
+      protein: 30,
+      calories: 240,
+      carbs: 0,
+      sugars: 0,
+      fat: 6,
+      saturated_fat: 1.5,
+      fiber: 0,
+      salt: 0.3,
+    });
+    assert.equal(resolved.anchorQuantity, 100);
+    assert.equal(resolved.anchorMacros.calories, 160);
+    assert.equal(resolved.anchorMacros.protein, 20);
+  });
+
+  it('captures an immutable snapshot allowing exact undo after JSON import', () => {
+    const initialState = {
+      foodType: 'solid' as const,
+      sugarSource: 'natural' as const,
+      macros: {
+        protein: '30',
+        calories: '165',
+        carbs: '0',
+        sugars: '0',
+        fat: '3.6',
+        saturated_fat: '1',
+        fiber: '0',
+        salt: '0.1',
+      },
+      anchorQuantity: 100,
+      anchorMacros: {
+        protein: 30,
+        calories: 165,
+        carbs: 0,
+        sugars: 0,
+        fat: 3.6,
+        saturated_fat: 1,
+        fiber: 0,
+        salt: 0.1,
+      },
+      recalculateProRata: true,
+    };
+
+    const parsed = parseItemUpdateJsonImport(
+      JSON.stringify({
+        ...sampleUpdatePayload,
+        food_type: 'liquid',
+        sugar_source: 'added',
+        calories: 250,
+      }),
+    );
+    assert.equal(parsed.ok, true);
+    if (!parsed.ok) return;
+
+    const applied = applyItemUpdateJsonToModalState({
+      currentState: initialState,
+      currentQuantity: 100,
+      currentUnit: 'ml',
+      imported: parsed.data,
+    });
+    assert.equal(applied.ok, true);
+    if (!applied.ok) return;
+
+    assert.equal(applied.nextState.foodType, 'drink');
+    assert.equal(applied.nextState.sugarSource, 'added');
+    assert.equal(applied.nextState.macros.calories, '250');
+
+    // Snapshot preserves exact pre-import state even after mutating nextState
+    applied.nextState.macros.calories = '999';
+    applied.nextState.anchorMacros.calories = 999;
+    assert.deepEqual(applied.snapshot, initialState);
+  });
+
+  it('verifies AI_ITEM_UPDATE_JSON_PROMPT rules (solid/drink, no liquid, per_100, high est, no oil, no injected values)', () => {
+    assert.match(AI_ITEM_UPDATE_JSON_PROMPT, /"food_type"/);
+    assert.match(AI_ITEM_UPDATE_JSON_PROMPT, /"solid"/);
+    assert.match(AI_ITEM_UPDATE_JSON_PROMPT, /"drink"/);
+    assert.match(AI_ITEM_UPDATE_JSON_PROMPT, /jamais "liquid"/i);
+    assert.match(AI_ITEM_UPDATE_JSON_PROMPT, /per_100/);
+    assert.match(AI_ITEM_UPDATE_JSON_PROMPT, /fourchette haute/i);
+    assert.match(AI_ITEM_UPDATE_JSON_PROMPT, /4 × protein \+ 4 × carbs \+ 9 × fat ≈ calories/);
+    assert.match(AI_ITEM_UPDATE_JSON_PROMPT, /Aliment à analyser :\s*$/);
+    assert.doesNotMatch(AI_ITEM_UPDATE_JSON_PROMPT, /huile de cuisson/i);
+    assert.doesNotMatch(
+      AI_ITEM_UPDATE_JSON_PROMPT,
+      /vitamin|iron|calcium|magnesium|zinc/i,
+    );
+    assert.doesNotMatch(AI_ITEM_UPDATE_JSON_PROMPT, /poulet|brocoli|riz basmati/i);
+  });
+});
+
+describe('food default_quantity & default_label', () => {
+  it('formats default portion badges cleanly and returns null when quantity is absent', () => {
+    assert.equal(
+      formatFoodDefaultBadge({
+        default_quantity: 250,
+        default_label: null,
+        food_type: 'drink',
+        ref_basis: 'per_100',
+      }),
+      '[250ml]',
+    );
+    assert.equal(
+      formatFoodDefaultBadge({
+        default_quantity: 250,
+        default_label: '1 canette',
+        food_type: 'drink',
+        ref_basis: 'per_100',
+      }),
+      '[250ml · 1 canette]',
+    );
+    assert.equal(
+      formatFoodDefaultBadge({
+        default_quantity: 30,
+        default_label: null,
+        food_type: 'solid',
+        ref_basis: 'per_100',
+      }),
+      '[30g]',
+    );
+    assert.equal(
+      formatFoodDefaultBadge({
+        default_quantity: 12.5,
+        default_label: null,
+        food_type: 'solid',
+        ref_basis: 'per_100',
+      }),
+      '[12,5g]',
+    );
+    assert.equal(
+      formatFoodDefaultBadge({
+        default_quantity: 1,
+        default_label: '1 barre',
+        food_type: 'solid',
+        ref_basis: 'per_unit',
+      }),
+      '[1 unité · 1 barre]',
+    );
+    assert.equal(
+      formatFoodDefaultBadge({
+        default_quantity: 2,
+        default_label: null,
+        food_type: 'solid',
+        ref_basis: 'per_unit',
+      }),
+      '[2 unités]',
+    );
+    assert.equal(
+      formatFoodDefaultBadge({
+        default_quantity: null,
+        default_label: '1 canette',
+        food_type: 'drink',
+        ref_basis: 'per_100',
+      }),
+      null,
+    );
+  });
+
+  it('resolves getDefaultQuantityForFood with fallback to 100 or 1', () => {
+    assert.equal(
+      getDefaultQuantityForFood({ default_quantity: 250, ref_basis: 'per_100' }),
+      250,
+    );
+    assert.equal(
+      getDefaultQuantityForFood({ default_quantity: null, ref_basis: 'per_100' }),
+      100,
+    );
+    assert.equal(
+      getDefaultQuantityForFood({ default_quantity: null, ref_basis: 'per_unit' }),
+      1,
+    );
+    assert.deepEqual(normalizeFoodDefaults(null, '1 pot'), {
+      default_quantity: null,
+      default_label: null,
+    });
+    assert.deepEqual(normalizeFoodDefaults('12,5', '  1 tranche  '), {
+      default_quantity: 12.5,
+      default_label: '1 tranche',
+    });
+  });
+
+  it('parses 15-key AI food JSON, keeps 12/13-key backwards compatibility, and rejects invalid default_quantity', () => {
+    const full15 = parseAiFoodJson(
+      JSON.stringify({
+        name: 'Red Bull',
+        food_type: 'liquid',
+        ref_basis: 'per_100',
+        sugar_source: 'added',
+        categories: ['Plaisir Boisson'],
+        default_quantity: 250,
+        default_label: '1 canette',
+        protein: 0,
+        calories: 45,
+        carbs: 11,
+        sugars: 11,
+        fat: 0,
+        saturated_fat: 0,
+        fiber: 0,
+        salt: 0.1,
+      }),
+    );
+    assert.equal(full15.ok, true);
+    if (full15.ok) {
+      assert.equal(full15.data.food_type, 'drink'); // silent liquid -> drink
+      assert.equal(full15.data.default_quantity, 250);
+      assert.equal(full15.data.default_label, '1 canette');
+    }
+
+    // Legacy 12-key JSON without default_quantity/default_label/sugar_source
+    const legacy = parseAiFoodJson(
+      JSON.stringify({
+        name: 'Skyr',
+        food_type: 'solid',
+        ref_basis: 'per_100',
+        categories: ['Protéiné'],
+        protein: 11,
+        calories: 63,
+        carbs: 4,
+        sugars: 4,
+        fat: 0.2,
+        saturated_fat: 0.1,
+        fiber: 0,
+        salt: 0.1,
+      }),
+    );
+    assert.equal(legacy.ok, true);
+    if (legacy.ok) {
+      assert.equal(legacy.data.default_quantity, null);
+      assert.equal(legacy.data.default_label, null);
+      assert.equal(legacy.data.sugar_source, 'added');
+    }
+
+    // default_quantity: null forces default_label: null
+    const nullQtyWithLabel = parseAiFoodJson(
+      JSON.stringify({
+        name: 'Riz',
+        food_type: 'solid',
+        ref_basis: 'per_100',
+        default_quantity: null,
+        default_label: '1 bol',
+        calories: 130,
+      }),
+    );
+    assert.equal(nullQtyWithLabel.ok, true);
+    if (nullQtyWithLabel.ok) {
+      assert.equal(nullQtyWithLabel.data.default_quantity, null);
+      assert.equal(nullQtyWithLabel.data.default_label, null);
+    }
+
+    // Rejects 0 or negative default_quantity
+    assert.equal(
+      parseAiFoodJson(
+        JSON.stringify({ name: 'X', default_quantity: 0, calories: 100 }),
+      ).ok,
+      false,
+    );
+    assert.equal(
+      parseAiFoodJson(
+        JSON.stringify({ name: 'X', default_quantity: -50, calories: 100 }),
+      ).ok,
+      false,
+    );
+  });
+
+  it('scales pro rata accurately from default_quantity=250 while preserving baseQuantity=100', () => {
+    const redBull: Food = {
+      id: 'rb-1',
+      name: 'Red Bull',
+      food_type: 'drink',
+      categories: ['Plaisir Boisson'],
+      ref_basis: 'per_100',
+      sugar_source: 'added',
+      default_quantity: 250,
+      default_label: '1 canette',
+      protein: 0,
+      calories: 45,
+      carbs: 11,
+      sugars: 11,
+      fat: 0,
+      saturated_fat: 0,
+      fiber: 0,
+      salt: 0.1,
+      created_at: '2026-12-23T00:00:00Z',
+    };
+    const defaultQty = getDefaultQuantityForFood(redBull);
+    const item = buildDraftMealItemFromFood(redBull, defaultQty, true);
+    assert.equal(item.quantity, 250);
+    assert.equal(item.baseQuantity, 100);
+    assert.equal(item.baseMacros.calories, 45);
+    assert.equal(item.calories, 113); // round(45 * 2.5 = 112.5, 0) via scaleMacros
+    assert.equal(item.carbs, 27.5);
+    assert.equal(item.sugars, 27.5);
+
+    const at330 = updateDraftItemQuantity(item, 330);
+    assert.equal(at330.quantity, 330);
+    assert.equal(at330.baseQuantity, 100);
+    assert.equal(at330.calories, 149); // round(45 * 3.3 = 148.5, 0)
+    assert.equal(at330.carbs, 36.3);
+  });
+
+  it('normalizes legacy backup payloads missing default_quantity and default_label to null', () => {
+    const backup = validateBackupPayload({
+      version: 1,
+      exported_at: '2026-12-20T10:00:00Z',
+      profiles: [{ id: 'p1', name: 'Profil 1' }],
+      foods: [
+        {
+          id: 'f1',
+          name: 'Ancien aliment',
+          food_type: 'solid',
+          categories: [],
+          ref_basis: 'per_100',
+          protein: 10,
+          calories: 100,
+          carbs: 10,
+          sugars: 2,
+          fat: 2,
+          saturated_fat: 0.5,
+          fiber: 1,
+          salt: 0.1,
+        },
+      ],
+      recipes: [],
+      recipe_items: [],
+      meals: [],
+      meal_items: [],
+      weight_logs: [],
+      quest_day_settings: [],
+    });
+
+    assert.equal(backup.foods.length, 1);
+    assert.equal(backup.foods[0].default_quantity, null);
+    assert.equal(backup.foods[0].default_label, null);
+  });
+
+  it('verifies AI_FOOD_JSON_PROMPT documents default_quantity, default_label, solid/drink, and ref_basis', () => {
+    assert.match(AI_FOOD_JSON_PROMPT, /"default_quantity"/);
+    assert.match(AI_FOOD_JSON_PROMPT, /"default_label"/);
+    assert.match(AI_FOOD_JSON_PROMPT, /"solid"/);
+    assert.match(AI_FOOD_JSON_PROMPT, /"drink"/);
+    assert.match(AI_FOOD_JSON_PROMPT, /jamais "liquid"/i);
+    assert.match(AI_FOOD_JSON_PROMPT, /per_100/);
+    assert.match(AI_FOOD_JSON_PROMPT, /per_unit/);
+    assert.doesNotMatch(
+      AI_FOOD_JSON_PROMPT,
+      /vitamin|iron|calcium|magnesium|zinc/i,
+    );
   });
 });

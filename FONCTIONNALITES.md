@@ -63,13 +63,17 @@ Permet de composer et d'enregistrer un repas :
 1. **Mini-bandeau calorique discret** (en haut si le profil est configuré) : affiche en direct `Ingéré aujourd'hui : X / Y kcal · reste Z kcal` (ou `+Z kcal de surplus` si le socle est dépassé).
 2. **Date & Heure** : sélecteur `local_date` (peut être pré-rempli depuis le bouton `+ Ajouter un repas à cette date` du `Bilan`), sélecteur d'heure (`HH:mm`), et bouton vert circulaire de remise à l'heure actuelle.
 3. **Zone `Composer mon repas`** :
+   - **Import JSON multi-aliments d'un repas complet** (barre dédiée dans l'en-tête, distincte des boutons IA du mode `Manuel`) :
+     - **`Copier prompt repas`** : copie un prompt strict (`AI_MEAL_JSON_PROMPT`) demandant un objet JSON brut `{ "meal_name": "...", "items": [...] }` avec **uniquement** les 8 macronutriments (valeurs pour `100 g/ml` par défaut, `per_unit` uniquement si nécessaire), **règle d'estimation haute réaliste** (anti sous-estimation sur `quantity`, `calories`, `carbs`, `sugars`, `fat`, `saturated_fat`, `salt` ; prudente sur `protein`/`fiber`), `sugar_source`, `is_exact`, et **ligne conditionnelle d'huile de cuisson (15 g olive estimée)** uniquement pour les cuissons grasses non spécifiées.
+     - **`Coller repas JSON`** : lit le presse-papiers ou ouvre la modale de collage manuel (`font-size: 16px` anti-zoom Safari iOS), supprime d'éventuelles balises markdown ```` ```json ````, valide strictement chaque champ (`parseMealJsonImport`, cohérence `ref_basis`/`unit`, rejet explicite d'un JSON d'aliment unique), ignore `categories` si présent et défaut `sugar_source` à `'added'` et `is_exact` à `false`.
+     - **Ajout à la suite & sans perte** : ajoute toujours les aliments importés à la suite du brouillon existant (jamais de remplacement, IDs locaux uniques, aucun lien `food_id`/`recipe_id`, jamais ajouté automatiquement au catalogue `foods` ni enregistré en base), conserve `Titre du repas` / `Note` / date / heure si déjà renseignés (remplit le titre uniquement s'il est vide), propage `is_exact = false` dès qu'un aliment importé est estimé, et préserve `baseQuantity` / `baseMacros` pour tout recalcul ultérieur au prorata.
    - État vide dédié si aucun aliment n'est ajouté.
-   - Chaque ligne affiche le nom, le badge `✓ Sûr` ou `Estimation`, les macros compactes, un champ d'édition rapide de quantité (supporte la virgule décimale française `,`), un **bouton crayon `Éditer macros`** (modale `EditItemMacrosModal.tsx`) et un bouton de suppression.
-   - **Édition directe des 8 macronutriments** : permet d'ajuster nom, quantité, unité, statut `Sûr`/`Estimation` et les 8 macros d'une ligne (avec la mention *« Ajustement pour cette entrée uniquement (ne modifie pas le catalogue). »* si liée à `foods`).
-   - **Recalcul sans perte** : `applyManualMacroEdit` et `rescaleItemMacros` conservent `baseQuantity` et `baseMacros` afin que vider un champ (`0`) ou modifier une macro puis ajuster la quantité recalcule toujours au prorata exact.
+   - Chaque ligne affiche le nom, le badge `✓ Sûr` ou `Estimation`, les macros compactes, un champ d'édition rapide de quantité en `16px` (supporte la virgule décimale française `,` et les saisies intermédiaires `""`/`"15,"` sans perte d'ancre grâce à `updateDraftItemQuantity`), un **bouton crayon `Éditer macros`** (modale `EditItemMacrosModal.tsx`) et un bouton de suppression.
+   - **Édition directe des 8 macronutriments (`EditItemMacrosModal.tsx`)** : ancre interne normalisée (`/100` pour `g`/`ml`, `/1` pour `unité`/`portion`), toggle **`Recalculer au prorata`** (activé par défaut), aperçu discret de référence (`Réf. / 100 g`), garde-fou automatique lors d'un changement d'unité `{g, ml}` ↔ `{unité, portion}`, sélecteur `Solide` / `Boisson`, **import JSON IA ciblé** (`Copier prompt` / `Coller JSON` 11 clés, conversion silencieuse `'liquid'` → `'drink'`, contrôle de compatibilité `ref_basis` / unité) avec snapshot et bouton **`Annuler l'import`**. Retourne `food_type`, `baseQuantity` et `baseMacros` à l'appelant pour garantir la continuité avec le champ quantité rapide (avec la mention *« Ajustement pour cette entrée uniquement (ne modifie pas le catalogue). »* si liée à `foods`).
+   - **Recalcul sans perte** : `applyManualMacroEdit`, `updateDraftItemQuantity`, `resolveItemMacroAnchor` et `rescaleItemMacros` conservent `baseQuantity` et `baseMacros` afin que vider un champ (`0`) ou modifier une macro puis ajuster la quantité recalcule toujours au prorata exact.
 4. **Sélecteur de source à 3 modes** + **Segmented control Précision** (`Valeur Exacte` vs `Estimation (IA / Café...)`) :
    - **`Catalogue`** (aliments et recettes partagés) :
-     - Recherche instantanée et pills de filtre (`Tous`, `Recettes`, `Protéiné`, `Plaisir Solide`, `Plaisir Boisson`, `Repas`).
+     - Recherche instantanée, pills de filtre (`Tous`, `Recettes`, `Protéiné`, `Plaisir Solide`, `Plaisir Boisson`, `Repas`) et badge de **portion par défaut** entre crochets (`[250ml · 1 canette]`, `[30g]`) si renseignée, avec pré-remplissage automatique de la quantité via `getDefaultQuantityForFood(food)` et calcul immédiat au prorata.
      - État vide avec raccourcis vers `Ouvrir Aliments`, `Aller à Manuel` et `Ouvrir Recettes`.
      - Édition rapide d'un aliment partagé via l'icône crayon (modale `EditFoodModal` / `FoodFormModal`, avec cases optionnelles de mise à jour en cascade).
      - Pour une **recette** : choix de la quantité en `portion` ou en `g` / `ml` (si un poids total est renseigné), plus option **« Décomposer les ingrédients »** pour insérer chaque ingrédient individuellement et ajuster un dosage.
@@ -77,10 +81,10 @@ Permet de composer et d'enregistrer un repas :
      - Nom, toggle `Solide (g)` / `Boisson (ml)`, quantité + unité (`g`, `ml`, `unité`), base de référence (`100g/ml` vs `1 Unité`).
      - Grille 2 colonnes des **8 macronutriments** avec bordures colorées.
      - Encart orange/brun **`APPORTS TOTAUX CALCULÉS AU PRO RATA`** mis à jour en temps réel.
-     - Case à cocher optionnelle `Enregistrer aussi dans le catalogue partagé` (avec pills de catégories).
+     - Case à cocher optionnelle `Enregistrer aussi dans le catalogue partagé` (avec pills de catégories + champs optionnels **`Quantité par défaut`** et **`Mini-label portion`**, pré-remplis depuis le JSON si présents).
      - **Outils IA / JSON** :
-       - `Copier prompt` : copie un prompt strict demandant **uniquement** un objet JSON de 13 clés (`name`, `food_type`, `ref_basis`, `sugar_source`, `categories`, et les 8 macronutriments).
-       - `Coller & Remplir JSON` : lit le presse-papiers (ou ouvre une modale de collage manuel si le navigateur refuse l'accès), supprime d'éventuelles balises markdown ```` ```json ````, valide les types/nombres `>= 0` (compatible aussi avec les anciens JSON à 12 clés sans `sugar_source`, défaut `'added'`) et remplit automatiquement le formulaire.
+       - `Copier prompt` : copie un prompt strict demandant **uniquement** un objet JSON de 15 clés (`name`, `food_type` strictement `solid`/`drink`, `ref_basis`, `sugar_source`, `categories`, `default_quantity`, `default_label`, et les 8 macronutriments).
+       - `Coller & Remplir JSON` : lit le presse-papiers (ou ouvre une modale de collage manuel si le navigateur refuse l'accès), supprime d'éventuelles balises markdown ```` ```json ````, normalise `'liquid'` → `'drink'` silencieusement, valide les types/nombres `>= 0` (`default_quantity > 0` si non `null`, rétrocompatible avec les anciens JSON 12/13 clés sans `sugar_source`/`default_quantity`/`default_label`), pré-remplit la quantité courante si `default_quantity` est renseignée et remplit automatiquement le formulaire.
    - **`Historique`** (copie rapide d'entrées passées du **profil actif uniquement**) :
      - Sous-mode **`Aliments passés`** : appel à la RPC dédupliquée `search_past_meal_items` (50 aliments distincts les plus récents) avec 2 actions :
        - **`+ Ajouter`** : copie en 1 tap dans le repas courant.
@@ -136,14 +140,15 @@ Gestion complète du catalogue partagé (`foods`) :
    - Tri : `A → Z`, `Plus récents`, `Kcal ↑`, `Kcal ↓`, `Protéines ↓`.
 3. **Affichage & État vide** :
    - Catalogue vide : boutons **`+ Créer un premier aliment`** et **`Coller un JSON`** (parse directement le presse-papiers et pré-remplit la modale).
-   - Cartes aliment : nom, badge/icône `Solide` ou `Boisson`, badges catégories, base de référence (`/ 100g`, `/ 100ml` ou `/ unité`), et 4 macros principales. **Au tap sur une carte**, les 4 macros secondaires (`dont Sucres`, `dont Saturés`, `Fibres`, `Sel`) se déplient/replient.
+   - Cartes aliment : nom, badge optionnel de **portion par défaut** entre crochets (`[250ml]`, `[250ml · 1 canette]`, `[30g]`, via `formatFoodDefaultBadge`), badge/icône `Solide` ou `Boisson`, badges catégories, base de référence (`/ 100g`, `/ 100ml` ou `/ unité`), et 4 macros principales. **Au tap sur une carte**, les 4 macros secondaires (`dont Sucres`, `dont Saturés`, `Fibres`, `Sel`) se déplient/replient.
 4. **Actions sur chaque carte** (modale réutilisable `FoodFormModal.tsx`) :
-   - **`Ajouter au repas`** : bascule vers `Repas` avec l'aliment présélectionné en mode `Catalogue`.
+   - **Portion par défaut optionnelle** : champs `Quantité par défaut` (`inputMode="decimal"`, strictement `> 0` si renseigné, suffixe dynamique `ml`/`g`/`unité`) et `Mini-label portion` (max 40 caractères, ex. `1 canette`, désactivé si quantité vide) avec aperçu en direct `Affichage catalogue : [...]` et auto-remplissage JSON (15 clés).
+   - **`Ajouter au repas`** : bascule vers `Repas` avec l'aliment présélectionné en mode `Catalogue` (quantité pré-remplie via `getDefaultQuantityForFood`).
    - **`Modifier`** : édite la fiche dans `foods`. **Par défaut, aucune donnée historique ni recette n'est modifiée.** Si des éléments liés existent pour ce `food_id`, 2 cases à cocher optionnelles **décochées par défaut** s'affichent :
      1. `Mettre à jour aussi mes entrées passées liées (X)` — recalcule uniquement les `meal_items` du **profil actif** (jamais ceux de l'autre profil).
      2. `Mettre à jour aussi les recettes partagées liées (Y)` — recalcule les `recipe_items` liés.
-     - Recalcul sécurisé au prorata (`per_100` ↔ `g`/`ml`, `per_unit` ↔ `unité`) : toute ligne d'unité incompatible est **ignorée** et comptabilisée dans le toast récapitulatif (`X recalculées · Y ignorées (unité incompatible)`).
-   - **`Dupliquer`** : ouvre la modale de création pré-remplie (`Nom (copie)`).
+     - Recalcul sécurisé au prorata (`per_100` ↔ `g`/`ml`, `per_unit` ↔ `unité`) : ne modifie **jamais** `name` ni `quantity` des lignes historiques ; toute ligne d'unité incompatible est **ignorée** et comptabilisée dans le toast récapitulatif (`X recalculées · Y ignorées (unité incompatible)`).
+   - **`Dupliquer`** : ouvre la modale de création pré-remplie (`Nom (copie)`, y compris `default_quantity` et `default_label`).
    - **`Supprimer`** : suppression avec confirmation (`ConfirmDialog`) ; les repas et recettes existants conservent leurs données (`food_id` passe à `NULL`).
 
 ### D. Onglet `Recettes` (`src/components/nutrition/RecipesTab.tsx`)
@@ -300,6 +305,9 @@ erDiagram
         text food_type
         text_array categories
         text ref_basis
+        text sugar_source
+        numeric default_quantity
+        text default_label
         numeric protein
         numeric calories
         numeric carbs
@@ -412,6 +420,9 @@ erDiagram
 | `food_type` | `TEXT` | `NOT NULL DEFAULT 'solid'`, `CHECK ('solid', 'drink')` | Solide ou boisson |
 | `categories` | `TEXT[]` | `NOT NULL DEFAULT '{}'` | Catégories (`Protéiné`, `Plaisir Solide`, `Plaisir Boisson`, `Repas`) |
 | `ref_basis` | `TEXT` | `NOT NULL DEFAULT 'per_100'`, `CHECK ('per_100', 'per_unit')` | Base des valeurs (`100g/100ml` ou `1 unité`) |
+| `sugar_source` | `TEXT` | `NOT NULL DEFAULT 'added'`, `CHECK ('natural', 'mixed', 'added')` | Origine des sucres (`0 %`, `50 %`, `100 %` ajoutés) |
+| `default_quantity` | `NUMERIC` | nullable, `CHECK (default_quantity IS NULL OR default_quantity > 0)` | Quantité/portion par défaut optionnelle |
+| `default_label` | `TEXT` | nullable | Mini-label de portion optionnel (ex. `1 canette`, max 40 car.) |
 | `protein` | `NUMERIC` | `NOT NULL DEFAULT 0` | Protéines (g) |
 | `calories` | `NUMERIC` | `NOT NULL DEFAULT 0` | Calories (kcal) |
 | `carbs` | `NUMERIC` | `NOT NULL DEFAULT 0` | Glucides (g) |
@@ -524,6 +535,7 @@ erDiagram
   - `supabase/migrations/20261220_update_rpcs.sql` met à jour les 2 RPC et applique les `GRANT` sur une base Supabase déjà créée sans perte de données.
   - `supabase/migrations/20261222_add_macro_targets.sql` ajoute la colonne `macro_targets JSONB NOT NULL DEFAULT '{}'::jsonb` sur `public.profiles`.
   - `supabase/migrations/20261222_add_sugar_source_macro_targets_and_trends.sql` ajoute `profiles.macro_targets`, `sugar_source` sur `foods` / `recipe_items` / `meal_items`, met à jour `search_past_meal_items` et crée/met à jour `get_daily_macros` (avec `added_sugars`).
+  - `supabase/migrations/20261223_add_food_default_quantity.sql` ajoute `default_quantity` (`> 0` si non `NULL`) et `default_label` sur `public.foods`.
 
 ### Fallback `localStorage` (`src/lib/dataStore.ts`)
 - Si `NEXT_PUBLIC_SUPABASE_URL` ou `NEXT_PUBLIC_SUPABASE_ANON_KEY` est absent, toute l'API passe automatiquement en mode `localStorage` (`suivi_local_db_v1`) avec parité complète (mêmes 8 collections, `getMealsByDate`, `getDailyMacros`, `updateProfileMacroTargets`, déduplication, `has_estimation`, exclusion des repas vides, mise à jour en cascade sécurisée et export/import JSON préservant `macro_targets`).
@@ -545,12 +557,12 @@ NEXT_PUBLIC_FAMILY_PIN=                            # Optionnel : code PIN 4 chif
 | Commande | Description |
 | :--- | :--- |
 | `npm run dev` | Démarre le serveur de développement Next.js |
-| `npm test` | Exécute les tests unitaires métier (`src/lib/__tests__/domain.test.ts` — **30 tests**) |
+| `npm test` | Exécute les tests unitaires métier (`src/lib/__tests__/domain.test.ts` — **47 tests**) |
 | `npm run typecheck` | Vérification TypeScript stricte (`tsc --noEmit`) |
 | `npm run build` | Compile le build de production optimisé pour Vercel |
 | `npm run start` | Lance le serveur de production après `npm run build` |
 
 ### Déploiement Supabase + Vercel
-1. Créer un projet Supabase et exécuter l'intégralité de `supabase/schema.sql` dans le **SQL Editor** (sur une base déjà existante, exécuter `supabase/migrations/20261222_add_sugar_source_macro_targets_and_trends.sql`).
+1. Créer un projet Supabase et exécuter l'intégralité de `supabase/schema.sql` dans le **SQL Editor** (sur une base déjà existante, exécuter `supabase/migrations/20261222_add_sugar_source_macro_targets_and_trends.sql` puis `supabase/migrations/20261223_add_food_default_quantity.sql`).
 2. Importer le dépôt sur Vercel et configurer `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` (**clé publique uniquement**) et optionnellement `NEXT_PUBLIC_FAMILY_PIN`.
 3. Déployer : sur iOS/Android, ouvrir l'URL puis choisir *Sur l'écran d'accueil* pour installer la PWA.

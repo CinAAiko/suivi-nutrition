@@ -55,6 +55,8 @@ export interface Food extends Macros {
   categories: string[];
   ref_basis: RefBasis;
   sugar_source: SugarSource;
+  default_quantity: number | null;
+  default_label: string | null;
   created_at: string;
 }
 

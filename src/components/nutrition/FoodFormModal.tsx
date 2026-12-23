@@ -11,7 +11,13 @@ import type {
   SugarSource,
 } from '@/types';
 import { FOOD_CATEGORIES } from '@/lib/constants';
-import { normalizeSugarSource, parseDecimalInput } from '@/lib/nutrition';
+import {
+  formatFoodDefaultBadge,
+  MAX_FOOD_DEFAULT_LABEL_LENGTH,
+  normalizeFoodDefaults,
+  normalizeSugarSource,
+  parseDecimalInput,
+} from '@/lib/nutrition';
 import { getFoodLinkedCounts, type FoodInput } from '@/lib/dataStore';
 import type { ParsedAiFoodData } from '@/lib/aiJson';
 import {
@@ -58,6 +64,8 @@ export function FoodFormModal({
   const [refBasis, setRefBasis] = useState<RefBasis>('per_100');
   const [sugarSource, setSugarSource] = useState<SugarSource>('added');
   const [categories, setCategories] = useState<string[]>([]);
+  const [defaultQty, setDefaultQty] = useState('');
+  const [defaultLabel, setDefaultLabel] = useState('');
   const [macros, setMacros] = useState<MacroInputStrings>({
     ...EMPTY_MACRO_STRINGS,
   });
@@ -84,6 +92,12 @@ export function FoodFormModal({
       setRefBasis(initialAiData.ref_basis);
       setSugarSource(normalizeSugarSource(initialAiData.sugar_source));
       setCategories([...initialAiData.categories]);
+      setDefaultQty(
+        initialAiData.default_quantity != null
+          ? String(initialAiData.default_quantity)
+          : '',
+      );
+      setDefaultLabel(initialAiData.default_label ?? '');
       setMacros({
         protein: String(initialAiData.protein),
         calories: String(initialAiData.calories),
@@ -107,6 +121,12 @@ export function FoodFormModal({
       setRefBasis(initialFood.ref_basis);
       setSugarSource(normalizeSugarSource(initialFood.sugar_source));
       setCategories([...initialFood.categories]);
+      setDefaultQty(
+        initialFood.default_quantity != null
+          ? String(initialFood.default_quantity)
+          : '',
+      );
+      setDefaultLabel(initialFood.default_label ?? '');
       setMacros({
         protein: String(initialFood.protein ?? 0),
         calories: String(initialFood.calories ?? 0),
@@ -125,6 +145,8 @@ export function FoodFormModal({
     setRefBasis('per_100');
     setSugarSource('added');
     setCategories([]);
+    setDefaultQty('');
+    setDefaultLabel('');
     setMacros({ ...EMPTY_MACRO_STRINGS });
   }, [open, mode, initialFood, initialAiData, duplicateNameSuffix]);
 
@@ -164,6 +186,8 @@ export function FoodFormModal({
     setRefBasis(data.ref_basis);
     setSugarSource(normalizeSugarSource(data.sugar_source));
     if (data.categories.length > 0) setCategories(data.categories);
+    setDefaultQty(data.default_quantity != null ? String(data.default_quantity) : '');
+    setDefaultLabel(data.default_label ?? '');
     setMacros({
       protein: String(data.protein),
       calories: String(data.calories),
@@ -182,12 +206,29 @@ export function FoodFormModal({
       return;
     }
 
+    const trimmedDefaultQty = defaultQty.trim();
+    if (trimmedDefaultQty !== '') {
+      const parsedDefaultQty = Number(
+        trimmedDefaultQty.replace(/\s+/g, '').replace(',', '.'),
+      );
+      if (!Number.isFinite(parsedDefaultQty) || parsedDefaultQty <= 0) {
+        onNotify(
+          'La quantité par défaut doit être strictement supérieure à 0 (ou laissée vide).',
+          'error',
+        );
+        return;
+      }
+    }
+    const defaults = normalizeFoodDefaults(trimmedDefaultQty, defaultLabel);
+
     const payload: FoodInput = {
       name: name.trim(),
       food_type: foodType,
       ref_basis: refBasis,
       sugar_source: sugarSource,
       categories,
+      default_quantity: defaults.default_quantity,
+      default_label: defaults.default_label,
       protein: parseDecimalInput(macros.protein),
       calories: parseDecimalInput(macros.calories),
       carbs: parseDecimalInput(macros.carbs),
@@ -338,6 +379,68 @@ export function FoodFormModal({
                 </button>
               );
             })}
+          </div>
+
+          <div className="space-y-2 rounded-2xl border border-[#27272a] bg-[#121216] p-3">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+              Portion par défaut (optionnel)
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="mb-1 block text-[10px] font-medium text-zinc-500">
+                  Quantité par défaut
+                </label>
+                <div className="flex items-center gap-1.5 rounded-xl border border-[#27272a] bg-zinc-950 px-2.5 py-1.5 focus-within:border-[#10b981]">
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={defaultQty}
+                    onChange={(e) => setDefaultQty(e.target.value)}
+                    placeholder="ex. 250"
+                    className="w-full bg-transparent text-base font-semibold tabular-nums text-white placeholder-zinc-600 outline-none"
+                  />
+                  <span className="shrink-0 text-[11px] text-zinc-400">
+                    {refBasis === 'per_unit'
+                      ? 'unité'
+                      : foodType === 'drink'
+                        ? 'ml'
+                        : 'g'}
+                  </span>
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-[10px] font-medium text-zinc-500">
+                  Mini-label portion
+                </label>
+                <input
+                  type="text"
+                  maxLength={MAX_FOOD_DEFAULT_LABEL_LENGTH}
+                  value={defaultLabel}
+                  disabled={!defaultQty.trim()}
+                  onChange={(e) => setDefaultLabel(e.target.value)}
+                  placeholder="ex. 1 canette"
+                  className="w-full rounded-xl border border-[#27272a] bg-zinc-950 px-2.5 py-1.5 text-base text-white placeholder-zinc-600 outline-none focus:border-[#10b981] disabled:opacity-40"
+                />
+              </div>
+            </div>
+            {(() => {
+              const previewDefaults = normalizeFoodDefaults(defaultQty, defaultLabel);
+              const previewBadge = formatFoodDefaultBadge({
+                default_quantity: previewDefaults.default_quantity,
+                default_label: previewDefaults.default_label,
+                food_type: foodType,
+                ref_basis: refBasis,
+              });
+              if (!previewBadge) return null;
+              return (
+                <p className="text-[11px] text-zinc-400">
+                  Affichage catalogue :{' '}
+                  <span className="font-semibold text-[#10b981]">
+                    {previewBadge}
+                  </span>
+                </p>
+              );
+            })()}
           </div>
 
           <MacroInputsGrid

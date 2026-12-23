@@ -16,7 +16,11 @@ import {
 } from 'lucide-react';
 import type { Food, FoodSortOption, FoodUpdateOptions } from '@/types';
 import { FOOD_CATEGORIES } from '@/lib/constants';
-import { extractMacros, filterAndSortFoods } from '@/lib/nutrition';
+import {
+  extractMacros,
+  filterAndSortFoods,
+  formatFoodDefaultBadge,
+} from '@/lib/nutrition';
 import { parseAiFoodJson, type ParsedAiFoodData } from '@/lib/aiJson';
 import type { FoodInput } from '@/lib/dataStore';
 import { MacroSummaryRow } from '@/components/MacroSummaryRow';
@@ -281,6 +285,7 @@ export function FoodsTab({
           {filteredFoods.map((food) => {
             const isExpanded = expandedIds.has(food.id);
             const isDrink = food.food_type === 'drink';
+            const defaultBadge = formatFoodDefaultBadge(food);
             const refLabel =
               food.ref_basis === 'per_unit'
                 ? '/ unité'
@@ -308,6 +313,11 @@ export function FoodsTab({
                       <h3 className="truncate text-sm font-bold text-white">
                         {food.name}
                       </h3>
+                      {defaultBadge && (
+                        <span className="shrink-0 rounded-full border border-[#27272a] bg-zinc-950 px-2 py-0.5 text-[10px] font-medium tabular-nums text-zinc-300">
+                          {defaultBadge}
+                        </span>
+                      )}
                       <span
                         className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                           isDrink

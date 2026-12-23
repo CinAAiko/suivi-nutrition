@@ -32,6 +32,7 @@ import {
   computeFoodCascadeMacros,
   extractMacros,
   generateClientId,
+  normalizeFoodDefaults,
   normalizeSugarSource,
   roundMacro,
   roundSalt,
@@ -48,6 +49,8 @@ export interface FoodInput extends Macros {
   categories: string[];
   ref_basis: RefBasis;
   sugar_source?: SugarSource;
+  default_quantity?: number | null;
+  default_label?: string | null;
 }
 
 export interface RecipeInput {
@@ -272,6 +275,7 @@ function normalizeProfile(row: Record<string, unknown>): Profile {
 }
 
 function normalizeFood(row: Record<string, unknown>): Food {
+  const defaults = normalizeFoodDefaults(row.default_quantity, row.default_label);
   return {
     id: String(row.id),
     name: String(row.name ?? ''),
@@ -279,6 +283,8 @@ function normalizeFood(row: Record<string, unknown>): Food {
     categories: Array.isArray(row.categories) ? row.categories.map(String) : [],
     ref_basis: row.ref_basis === 'per_unit' ? 'per_unit' : 'per_100',
     sugar_source: normalizeSugarSource(row.sugar_source),
+    default_quantity: defaults.default_quantity,
+    default_label: defaults.default_label,
     ...extractMacros(row as Partial<Macros>),
     created_at: row.created_at ? String(row.created_at) : new Date().toISOString(),
   };
@@ -428,6 +434,7 @@ export async function getFoods(): Promise<Food[]> {
 }
 
 export async function createFood(input: FoodInput): Promise<Food> {
+  const defaults = normalizeFoodDefaults(input.default_quantity, input.default_label);
   const sb = getSupabaseClient();
   if (!sb) {
     const db = readLocalDb();
@@ -438,6 +445,8 @@ export async function createFood(input: FoodInput): Promise<Food> {
       categories: input.categories,
       ref_basis: input.ref_basis,
       sugar_source: normalizeSugarSource(input.sugar_source),
+      default_quantity: defaults.default_quantity,
+      default_label: defaults.default_label,
       ...extractMacros(input),
       created_at: new Date().toISOString(),
     };
@@ -453,6 +462,8 @@ export async function createFood(input: FoodInput): Promise<Food> {
       categories: input.categories,
       ref_basis: input.ref_basis,
       sugar_source: normalizeSugarSource(input.sugar_source),
+      default_quantity: defaults.default_quantity,
+      default_label: defaults.default_label,
       ...extractMacros(input),
     })
     .select('*')
@@ -462,18 +473,24 @@ export async function createFood(input: FoodInput): Promise<Food> {
 }
 
 export async function updateFood(id: string, patch: Partial<FoodInput>): Promise<Food> {
+  const normalizedPatch: Partial<FoodInput> = { ...patch };
+  if ('default_quantity' in patch || 'default_label' in patch) {
+    const defaults = normalizeFoodDefaults(patch.default_quantity, patch.default_label);
+    normalizedPatch.default_quantity = defaults.default_quantity;
+    normalizedPatch.default_label = defaults.default_label;
+  }
   const sb = getSupabaseClient();
   if (!sb) {
     const db = readLocalDb();
     const idx = db.foods.findIndex((f) => f.id === id);
     if (idx === -1) throw new Error('Aliment introuvable.');
-    db.foods[idx] = { ...db.foods[idx], ...patch };
+    db.foods[idx] = { ...db.foods[idx], ...normalizedPatch };
     writeLocalDb(db);
     return db.foods[idx];
   }
   const { data, error } = await sb
     .from('foods')
-    .update(patch)
+    .update(normalizedPatch)
     .eq('id', id)
     .select('*')
     .single();
@@ -557,7 +574,6 @@ export async function updateFoodWithOptions(
         updatedCount += 1;
         return {
           ...it,
-          name: updatedFood.name,
           sugar_source: updatedFood.sugar_source,
           ...result.macros,
         };
@@ -575,7 +591,6 @@ export async function updateFoodWithOptions(
         updatedCount += 1;
         return {
           ...it,
-          name: updatedFood.name,
           sugar_source: updatedFood.sugar_source,
           ...result.macros,
         };
@@ -609,7 +624,6 @@ export async function updateFoodWithOptions(
       const { error: uErr } = await sb
         .from('meal_items')
         .update({
-          name: updatedFood.name,
           sugar_source: updatedFood.sugar_source,
           ...result.macros,
         })
@@ -640,7 +654,6 @@ export async function updateFoodWithOptions(
       const { error: uErr } = await sb
         .from('recipe_items')
         .update({
-          name: updatedFood.name,
           sugar_source: updatedFood.sugar_source,
           ...result.macros,
         })

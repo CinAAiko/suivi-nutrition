@@ -32,16 +32,19 @@ import {
   computeRecipeStats,
   deriveMealTitle,
   extractMacros,
+  formatFoodDefaultBadge,
   formatNumber,
   generateClientId,
+  getDefaultQuantityForFood,
   normalizePastItemToManualDraft,
   normalizeSugarSource,
   parseDecimalInput,
-  rescaleItemMacros,
+  resolveItemMacroAnchor,
   roundMacro,
   scaleMacros,
   sumAddedSugars,
   sumMacros,
+  updateDraftItemQuantity,
 } from '@/lib/nutrition';
 import type { ParsedAiFoodData } from '@/lib/aiJson';
 import {
@@ -140,6 +143,7 @@ export function RecipesTab({
   });
   const [editingIngredient, setEditingIngredient] =
     useState<DraftRecipeItem | null>(null);
+  const [qtyInputs, setQtyInputs] = useState<Record<string, string>>({});
 
   // Handle prefill from MealComposer or MealHistory
   useEffect(() => {
@@ -151,7 +155,17 @@ export function RecipesTab({
     setTotalWeight('');
     setIsLiquid(false);
     setNote('');
-    setItems(prefill.items);
+    setItems(
+      prefill.items.map((it) => {
+        const anchor = resolveItemMacroAnchor(it);
+        return {
+          ...it,
+          baseQuantity: anchor.anchorQuantity,
+          baseMacros: anchor.anchorMacros,
+        };
+      }),
+    );
+    setQtyInputs({});
     setEditorOpen(true);
     onClearPrefill();
   }, [prefill, onClearPrefill]);
@@ -182,6 +196,7 @@ export function RecipesTab({
     setIsLiquid(false);
     setNote('');
     setItems([]);
+    setQtyInputs({});
     setIngSource('catalog');
     setEditorOpen(true);
   };
@@ -197,6 +212,11 @@ export function RecipesTab({
     setItems(
       recipe.items.map((it) => {
         const macros = extractMacros(it);
+        const anchor = resolveItemMacroAnchor({
+          quantity: it.quantity,
+          unit: it.unit,
+          ...macros,
+        });
         return {
           clientId: generateClientId(),
           food_id: it.food_id,
@@ -208,11 +228,12 @@ export function RecipesTab({
           is_exact: it.is_exact,
           sugar_source: normalizeSugarSource(it.sugar_source),
           ...macros,
-          baseQuantity: it.quantity > 0 ? it.quantity : 1,
-          baseMacros: macros,
+          baseQuantity: anchor.anchorQuantity,
+          baseMacros: anchor.anchorMacros,
         };
       }),
     );
+    setQtyInputs({});
     setEditorOpen(true);
   };
 
@@ -327,6 +348,11 @@ export function RecipesTab({
 
   const handleAddHistoryIngredient = (row: PastMealItemRow) => {
     const macros = extractMacros(row);
+    const anchor = resolveItemMacroAnchor({
+      quantity: row.quantity,
+      unit: row.unit,
+      ...macros,
+    });
     setItems((prev) => [
       ...prev,
       {
@@ -340,8 +366,8 @@ export function RecipesTab({
         is_exact: row.is_exact,
         sugar_source: normalizeSugarSource(row.sugar_source),
         ...macros,
-        baseQuantity: row.quantity > 0 ? row.quantity : 1,
-        baseMacros: macros,
+        baseQuantity: anchor.anchorQuantity,
+        baseMacros: anchor.anchorMacros,
       },
     ]);
     onNotify(`${row.name} importé dans la recette.`, 'success');
@@ -350,6 +376,11 @@ export function RecipesTab({
   const handleImportWholeMeal = (meal: MealWithItems) => {
     const added: DraftRecipeItem[] = meal.items.map((it) => {
       const macros = extractMacros(it);
+      const anchor = resolveItemMacroAnchor({
+        quantity: it.quantity,
+        unit: it.unit,
+        ...macros,
+      });
       return {
         clientId: generateClientId(),
         food_id: it.food_id,
@@ -361,8 +392,8 @@ export function RecipesTab({
         is_exact: it.is_exact,
         sugar_source: normalizeSugarSource(it.sugar_source),
         ...macros,
-        baseQuantity: it.quantity > 0 ? it.quantity : 1,
-        baseMacros: macros,
+        baseQuantity: anchor.anchorQuantity,
+        baseMacros: anchor.anchorMacros,
       };
     });
     setItems((prev) => [...prev, ...added]);
@@ -440,14 +471,22 @@ export function RecipesTab({
   };
 
   const handleIngredientQtyChange = (clientId: string, raw: string) => {
+    setQtyInputs((prev) => ({ ...prev, [clientId]: raw }));
     const qty = parseDecimalInput(raw);
     setItems((prev) =>
-      prev.map((it) => {
-        if (it.clientId !== clientId) return it;
-        const scaled = rescaleItemMacros(it.baseQuantity, it.baseMacros, qty);
-        return { ...it, quantity: qty, ...scaled };
-      }),
+      prev.map((it) =>
+        it.clientId === clientId ? updateDraftItemQuantity(it, qty) : it,
+      ),
     );
+  };
+
+  const handleIngredientQtyBlur = (clientId: string) => {
+    setQtyInputs((prev) => {
+      if (!(clientId in prev)) return prev;
+      const next = { ...prev };
+      delete next[clientId];
+      return next;
+    });
   };
 
   const handleSaveRecipe = async () => {
@@ -746,11 +785,12 @@ export function RecipesTab({
                       <input
                         type="text"
                         inputMode="decimal"
-                        value={String(it.quantity)}
+                        value={qtyInputs[it.clientId] ?? String(it.quantity)}
                         onChange={(e) =>
                           handleIngredientQtyChange(it.clientId, e.target.value)
                         }
-                        className="w-14 rounded-lg border border-[#27272a] bg-[#121216] px-2 py-1 text-right text-xs font-semibold tabular-nums text-white outline-none"
+                        onBlur={() => handleIngredientQtyBlur(it.clientId)}
+                        className="w-16 rounded-lg border border-[#27272a] bg-[#121216] px-2 py-1 text-right text-[16px] font-semibold tabular-nums text-white outline-none focus:border-[#10b981]"
                       />
                       <span className="text-[10px] text-zinc-400">{it.unit}</span>
                       <button
@@ -764,11 +804,12 @@ export function RecipesTab({
                       </button>
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
                           setItems((prev) =>
                             prev.filter((x) => x.clientId !== it.clientId),
-                          )
-                        }
+                          );
+                          handleIngredientQtyBlur(it.clientId);
+                        }}
                         className="rounded-lg p-1 text-zinc-500 hover:bg-red-500/15 hover:text-red-400"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -831,22 +872,30 @@ export function RecipesTab({
                 <div className="max-h-40 space-y-1 overflow-y-auto">
                   {filteredCatalogFoods.map((food) => {
                     const active = selectedFoodId === food.id;
+                    const defaultBadge = formatFoodDefaultBadge(food);
                     return (
                       <button
                         key={food.id}
                         type="button"
                         onClick={() => {
                           setSelectedFoodId(food.id);
-                          setCatalogQty(food.ref_basis === 'per_unit' ? '1' : '100');
+                          setCatalogQty(String(getDefaultQuantityForFood(food)));
                         }}
-                        className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left text-xs ${
+                        className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs ${
                           active
                             ? 'border-[#10b981] bg-[#10b981]/15 text-white'
                             : 'border-[#27272a] bg-zinc-950/70 text-zinc-200'
                         }`}
                       >
-                        <span className="truncate font-medium">{food.name}</span>
-                        <span className="text-[10px] text-zinc-400">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span className="truncate font-medium">{food.name}</span>
+                          {defaultBadge && (
+                            <span className="shrink-0 text-[10px] font-medium tabular-nums text-zinc-400">
+                              {defaultBadge}
+                            </span>
+                          )}
+                        </div>
+                        <span className="shrink-0 text-[10px] text-zinc-400">
                           {formatNumber(food.calories, 0)} kcal /{' '}
                           {food.ref_basis === 'per_unit'
                             ? 'unité'
@@ -1131,6 +1180,7 @@ export function RecipesTab({
                   : it,
               ),
             );
+            handleIngredientQtyBlur(targetId);
             onNotify('Macros mises à jour pour cet ingrédient.', 'success');
           }}
           onNotify={onNotify}

@@ -22,20 +22,25 @@ import {
 } from '@/lib/dates';
 import {
   applyManualMacroEdit,
+  areUnitsCompatibleForProRata,
+  buildAnchorFromQuantityAndMacros,
   buildDraftMealItemFromFood,
   buildDraftMealItemFromMealItem,
   buildMealItemsFromRecipe,
   calculateProRataMacros,
   computeRecipeStats,
   extractMacros,
+  formatFoodDefaultBadge,
   formatNumber,
   generateClientId,
+  getDefaultQuantityForFood,
   normalizePastItemToManualDraft,
   normalizeSugarSource,
   parseDecimalInput,
-  rescaleItemMacros,
+  resolveItemMacroAnchor,
   sumAddedSugars,
   sumMacros,
+  updateDraftItemQuantity,
 } from '@/lib/nutrition';
 import type { ParsedAiFoodData } from '@/lib/aiJson';
 import { searchPastMealItems, type MealInput, type MealItemInput } from '@/lib/dataStore';
@@ -111,6 +116,7 @@ export function EditMealModal({
   // History inside modal
   const [pastItems, setPastItems] = useState<PastMealItemRow[]>([]);
   const [editingItem, setEditingItem] = useState<DraftMealItem | null>(null);
+  const [qtyInputs, setQtyInputs] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (!meal) return;
@@ -120,6 +126,7 @@ export function EditMealModal({
     setNote(meal.note ?? '');
     setIsExact(meal.is_exact);
     setItems(meal.items.map((it) => buildDraftMealItemFromMealItem(it)));
+    setQtyInputs({});
     setConfirmDeleteOpen(false);
   }, [meal]);
 
@@ -163,19 +170,43 @@ export function EditMealModal({
   if (!meal) return null;
 
   const handleQtyChange = (clientId: string, raw: string) => {
+    setQtyInputs((prev) => ({ ...prev, [clientId]: raw }));
     const qty = parseDecimalInput(raw);
     setItems((prev) =>
-      prev.map((it) => {
-        if (it.clientId !== clientId) return it;
-        const scaled = rescaleItemMacros(it.baseQuantity, it.baseMacros, qty);
-        return { ...it, quantity: qty, ...scaled };
-      }),
+      prev.map((it) =>
+        it.clientId === clientId ? updateDraftItemQuantity(it, qty) : it,
+      ),
     );
+  };
+
+  const handleQtyBlur = (clientId: string) => {
+    setQtyInputs((prev) => {
+      if (!(clientId in prev)) return prev;
+      const next = { ...prev };
+      delete next[clientId];
+      return next;
+    });
   };
 
   const handleUnitChange = (clientId: string, unit: ItemUnit) => {
     setItems((prev) =>
-      prev.map((it) => (it.clientId === clientId ? { ...it, unit } : it)),
+      prev.map((it) => {
+        if (it.clientId !== clientId) return it;
+        if (areUnitsCompatibleForProRata(it.unit, unit)) {
+          return { ...it, unit };
+        }
+        const reanchored = buildAnchorFromQuantityAndMacros(
+          it.quantity,
+          unit,
+          extractMacros(it),
+        );
+        return {
+          ...it,
+          unit,
+          baseQuantity: reanchored.anchorQuantity,
+          baseMacros: reanchored.anchorMacros,
+        };
+      }),
     );
   };
 
@@ -189,6 +220,7 @@ export function EditMealModal({
 
   const handleRemoveItem = (clientId: string) => {
     setItems((prev) => prev.filter((it) => it.clientId !== clientId));
+    handleQtyBlur(clientId);
   };
 
   const handleAddExtra = () => {
@@ -266,6 +298,11 @@ export function EditMealModal({
 
   const handleAddHistoryItem = (row: PastMealItemRow) => {
     const macros = extractMacros(row);
+    const anchor = resolveItemMacroAnchor({
+      quantity: row.quantity,
+      unit: row.unit,
+      ...macros,
+    });
     setItems((prev) => [
       ...prev,
       {
@@ -279,8 +316,8 @@ export function EditMealModal({
         is_exact: !extraApprox && row.is_exact,
         sugar_source: normalizeSugarSource(row.sugar_source),
         ...macros,
-        baseQuantity: row.quantity > 0 ? row.quantity : 1,
-        baseMacros: macros,
+        baseQuantity: anchor.anchorQuantity,
+        baseMacros: anchor.anchorMacros,
       },
     ]);
     onNotify(`${row.name} ajouté.`, 'success');
@@ -496,18 +533,19 @@ export function EditMealModal({
                   <input
                     type="text"
                     inputMode="decimal"
-                    value={String(item.quantity)}
+                    value={qtyInputs[item.clientId] ?? String(item.quantity)}
                     onChange={(e) =>
                       handleQtyChange(item.clientId, e.target.value)
                     }
-                    className="w-20 rounded-xl border border-[#27272a] bg-[#121216] px-2.5 py-1 text-right text-xs font-semibold tabular-nums text-white outline-none"
+                    onBlur={() => handleQtyBlur(item.clientId)}
+                    className="w-20 rounded-xl border border-[#27272a] bg-[#121216] px-2.5 py-1 text-right text-[16px] font-semibold tabular-nums text-white outline-none focus:border-[#10b981]"
                   />
                   <select
                     value={item.unit}
                     onChange={(e) =>
                       handleUnitChange(item.clientId, e.target.value as ItemUnit)
                     }
-                    className="rounded-xl border border-[#27272a] bg-[#121216] px-2 py-1 text-xs text-white outline-none"
+                    className="rounded-xl border border-[#27272a] bg-[#121216] px-2 py-1 text-[16px] text-white outline-none"
                   >
                     {ITEM_UNITS.map((u) => (
                       <option key={u} value={u}>
@@ -613,6 +651,7 @@ export function EditMealModal({
                 })}
                 {filteredFoods.map((f) => {
                   const selected = selectedFoodId === f.id;
+                  const defaultBadge = formatFoodDefaultBadge(f);
                   return (
                     <button
                       key={`ef-${f.id}`}
@@ -620,7 +659,7 @@ export function EditMealModal({
                       onClick={() => {
                         setSelectedRecipeId(null);
                         setSelectedFoodId(f.id);
-                        setExtraQty(f.ref_basis === 'per_unit' ? '1' : '100');
+                        setExtraQty(String(getDefaultQuantityForFood(f)));
                         setExtraUnit(
                           f.ref_basis === 'per_unit'
                             ? 'unité'
@@ -629,13 +668,20 @@ export function EditMealModal({
                               : 'g',
                         );
                       }}
-                      className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left text-xs ${
+                      className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs ${
                         selected
                           ? 'border-[#22d3ee] bg-[#22d3ee]/15 text-white'
                           : 'border-[#27272a] bg-zinc-950/70 text-zinc-200'
                       }`}
                     >
-                      <span className="truncate font-medium">{f.name}</span>
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span className="truncate font-medium">{f.name}</span>
+                        {defaultBadge && (
+                          <span className="shrink-0 text-[10px] font-medium tabular-nums text-zinc-400">
+                            {defaultBadge}
+                          </span>
+                        )}
+                      </div>
                       <span className="shrink-0 text-[10px] text-zinc-400">
                         {formatNumber(f.calories, 0)} kcal
                       </span>
@@ -827,6 +873,7 @@ export function EditMealModal({
                 : it,
             ),
           );
+          handleQtyBlur(targetId);
           onNotify('Macros mises à jour pour ce repas.', 'success');
         }}
         onNotify={onNotify}

@@ -41,6 +41,8 @@ CREATE TABLE IF NOT EXISTS public.foods (
   categories TEXT[] NOT NULL DEFAULT '{}',
   ref_basis TEXT NOT NULL DEFAULT 'per_100' CHECK (ref_basis IN ('per_100', 'per_unit')),
   sugar_source TEXT NOT NULL DEFAULT 'added' CHECK (sugar_source IN ('natural', 'mixed', 'added')),
+  default_quantity NUMERIC CHECK (default_quantity IS NULL OR default_quantity > 0),
+  default_label TEXT,
   protein NUMERIC NOT NULL DEFAULT 0,
   calories NUMERIC NOT NULL DEFAULT 0,
   carbs NUMERIC NOT NULL DEFAULT 0,
