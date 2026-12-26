@@ -1,28 +1,15 @@
 import type { MetadataRoute } from 'next';
+import { createSubAppManifest } from '@/lib/pwa';
 
 export default function manifest(): MetadataRoute.Manifest {
-  return {
-    name: 'Suivi Nutrition & Quête',
-    short_name: 'Suivi',
-    description: 'Suivi alimentaire macronutriments et quête déficit calorique famille.',
-    start_url: '/',
-    display: 'standalone',
-    background_color: '#09090b',
-    theme_color: '#09090b',
-    orientation: 'portrait',
-    icons: [
-      {
-        src: '/icon.svg',
-        sizes: 'any',
-        type: 'image/svg+xml',
-        purpose: 'any',
-      },
-      {
-        src: '/icon-maskable.svg',
-        sizes: 'any',
-        type: 'image/svg+xml',
-        purpose: 'maskable',
-      },
-    ],
-  };
+  return createSubAppManifest({
+    id: '/',
+    name: 'Portail Famille',
+    shortName: 'Famille',
+    description: 'Portail personnel et familial d’applications PWA.',
+    startUrl: '/',
+    scope: '/',
+    backgroundColor: '#09090b',
+    themeColor: '#09090b',
+  });
 }

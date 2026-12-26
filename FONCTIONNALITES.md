@@ -1,6 +1,9 @@
-# Suivi Nutrition & Quête — Documentation complète des fonctionnalités
+# Portail Famille & Suivi Nutrition & Quête — Documentation complète des fonctionnalités
 
-Application web **PWA mobile-first** en mode sombre permettant le suivi des **macronutriments**, la gestion d'un **catalogue d'aliments** et de **recettes partagées** entre 2 profils famille, ainsi qu'un module **Quête Déficit & Poids** basé sur la formule de Mifflin-St Jeor.
+Portail personnel et familial **multi-applications PWA mobile-first** en mode sombre :
+- **`/`** : lanceur d'applications (`src/app/page.tsx`, piloté par `src/lib/apps.ts`).
+- **`/nutrition`** : sous-application autonome et isolée **Suivi Nutrition & Quête** (suivi des **macronutriments**, **catalogue d'aliments** et **recettes partagées** entre 2 profils famille, module **Quête Déficit & Poids** basé sur Mifflin-St Jeor, et module **Tendances**).
+- **`/dvd`** *(à venir)* : entrée préparée **DVDthèque Famille** (accent `#f59e0b`, badge **« Bientôt »**, non cliquable).
 
 ---
 
@@ -11,10 +14,12 @@ Application web **PWA mobile-first** en mode sombre permettant le suivi des **ma
 | **Framework** | Next.js `15.5.31` (App Router) + React `19.1.0` + TypeScript strict |
 | **Styles & Icônes** | Tailwind CSS `3.4.17` + `lucide-react` + `recharts` (Module 3) |
 | **Base de données** | Supabase (`@supabase/supabase-js`) avec **fallback automatique `localStorage`** |
-| **PWA & iOS** | `src/app/manifest.ts` (`display: standalone`, `theme_color: #09090b`), métadonnées iOS (`apple-mobile-web-app-capable`, `black-translucent`), icônes SVG (`public/icon.svg`, `public/icon-maskable.svg`), anti-zoom Safari iOS (`font-size: 16px` sur tous les `input`, `select`, `textarea`), `inputMode="decimal"` sur les champs numériques (virgule `,` acceptée), et marge safe-area `pb-[calc(env(safe-area-inset-bottom)+1rem)]` sur la barre basse flottante |
+| **Portail multi-apps** | `src/app/page.tsx` affiche les applications déclarées dans `src/lib/apps.ts` (`PORTAL_APPS`) avec des balises natives `<a href="...">` (et **non** `<Link>`) pour les apps actives afin que Safari iOS recharge intégralement `<link rel="manifest">` et `<meta name="apple-mobile-web-app-title">` avant un ajout *Sur l'écran d'accueil*. Entrée active : `Suivi Nutrition & Quête` (`/nutrition`, accent `#10b981`). Entrée future : `DVDthèque Famille` (`/dvd`, accent `#f59e0b`, badge `Bientôt`, `<div>` non cliquable). |
+| **Isolation des sous-apps** | `/nutrition` est totalement autonome : **aucun lien, bouton ni redirection de retour vers `/`** depuis `/nutrition` (ni depuis les futures sous-apps). Les clés `localStorage` existantes (`suivi_local_db_v1`, `suivi_active_profile_id`, `suivi_family_pin_unlocked`) restent inchangées. |
+| **PWA & iOS** | Helper `src/lib/pwa.ts` (`createSubAppManifest`, `createManifestResponse`, `display: 'standalone'`). Manifest minimal global `src/app/manifest.ts` pour `/` (`id: '/'`, `start_url: '/'`, `scope: '/'`, `short_name: 'Famille'`). Sous-app `/nutrition` : `src/app/nutrition/layout.tsx` (`title: 'Suivi Nutrition & Quête'`, `manifest: '/nutrition/manifest.webmanifest'`, `appleWebApp` avec `capable: true`, `title: 'Nutrition'`, `statusBarStyle: 'black-translucent'`), `src/app/nutrition/manifest.webmanifest/route.ts` (`start_url: '/nutrition'`, `scope: '/nutrition'`, `id: '/nutrition'`, `short_name: 'Nutrition'`), et réaffirmation de `metadata.manifest` dans `src/app/nutrition/page.tsx` pour contourner l'injection de `app/manifest.ts` sur les segments `layout` par Next.js 15. `src/app/layout.tsx` ne conserve que le global (`globals.css`, viewport, fond `#09090b`, anti-zoom Safari iOS `font-size: 16px`, `PinGate`). Icônes SVG (`public/icon.svg`, `public/icon-maskable.svg`), `inputMode="decimal"` sur les champs numériques (virgule `,` acceptée) et safe-area `pb-[calc(env(safe-area-inset-bottom)+1rem)]`. |
 | **Design System** | Fond `#09090b`, cartes `#121216`, bordures `#27272a`, coins `rounded-2xl` / `rounded-3xl`, barre basse flottante glassmorphism (`backdrop-blur-md`) |
 | **Dates locales** | Colonne `local_date` (`DATE`, format `YYYY-MM-DD`, fuseau local / repli `Europe/Zurich`) sur les repas, pesées et exclusions de jours afin d'éviter tout décalage UTC autour de minuit |
-| **Accès famille (optionnel)** | Si `NEXT_PUBLIC_FAMILY_PIN` (4 chiffres) est défini, un clavier PIN s'affiche une seule fois et est mémorisé en `localStorage`. Sinon, l'application s'ouvre directement sans authentification bloquante |
+| **Accès famille (optionnel)** | Si `NEXT_PUBLIC_FAMILY_PIN` (4 chiffres) est défini, `PinGate` est monté globalement dans `src/app/layout.tsx` et protège `/` et `/nutrition` (ainsi que les futures sous-apps) avec une seule saisie mémorisée en `localStorage` (`suivi_family_pin_unlocked`). Sinon, l'application s'ouvre directement sans authentification bloquante |
 | **Diagnostic Supabase** | `supabaseConfigError` (`src/lib/supabase.ts`) détecte immédiatement une clé secrète (`sb_secret_...`), une URL invalide ou une variable manquante. En cas d'erreur réseau/SQL/privilèges (`profiles` vide, droits manquants…), un écran dédié affiche le message exact, une checklist de vérification, un log `console.error` et un bouton **`Réessayer`** |
 
 ### Règles de périmètre strictes
@@ -557,7 +562,7 @@ NEXT_PUBLIC_FAMILY_PIN=                            # Optionnel : code PIN 4 chif
 | Commande | Description |
 | :--- | :--- |
 | `npm run dev` | Démarre le serveur de développement Next.js |
-| `npm test` | Exécute les tests unitaires métier (`src/lib/__tests__/domain.test.ts` — **47 tests**) |
+| `npm test` | Exécute les tests unitaires métier & PWA (`src/lib/__tests__/domain.test.ts` + `src/lib/__tests__/pwa.test.ts` — **51 tests**) |
 | `npm run typecheck` | Vérification TypeScript stricte (`tsc --noEmit`) |
 | `npm run build` | Compile le build de production optimisé pour Vercel |
 | `npm run start` | Lance le serveur de production après `npm run build` |
@@ -565,4 +570,4 @@ NEXT_PUBLIC_FAMILY_PIN=                            # Optionnel : code PIN 4 chif
 ### Déploiement Supabase + Vercel
 1. Créer un projet Supabase et exécuter l'intégralité de `supabase/schema.sql` dans le **SQL Editor** (sur une base déjà existante, exécuter `supabase/migrations/20261222_add_sugar_source_macro_targets_and_trends.sql` puis `supabase/migrations/20261223_add_food_default_quantity.sql`).
 2. Importer le dépôt sur Vercel et configurer `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` (**clé publique uniquement**) et optionnellement `NEXT_PUBLIC_FAMILY_PIN`.
-3. Déployer : sur iOS/Android, ouvrir l'URL puis choisir *Sur l'écran d'accueil* pour installer la PWA.
+3. Déployer : sur iOS/Android, ouvrir `/` pour choisir une application (ou ouvrir directement `/nutrition`), puis choisir *Sur l'écran d'accueil* pour installer chaque sous-app en PWA autonome.

@@ -1,18 +1,13 @@
 import type { Metadata, Viewport } from 'next';
 import { Inter } from 'next/font/google';
+import { PinGate } from '@/components/PinGate';
 import './globals.css';
 
 const inter = Inter({ subsets: ['latin'], display: 'swap' });
 
 export const metadata: Metadata = {
-  title: 'Suivi Nutrition & Quête',
-  description:
-    'Application mobile-first de suivi des macronutriments, recettes partagées et quête déficit calorique.',
-  appleWebApp: {
-    capable: true,
-    statusBarStyle: 'black-translucent',
-    title: 'Suivi',
-  },
+  title: 'Portail Famille',
+  description: 'Portail personnel et familial d’applications PWA.',
   formatDetection: {
     telephone: false,
   },
@@ -39,7 +34,7 @@ export default function RootLayout({
   return (
     <html lang="fr" className="dark">
       <body className={`${inter.className} min-h-screen bg-[#09090b] text-zinc-100`}>
-        {children}
+        <PinGate>{children}</PinGate>
       </body>
     </html>
   );
