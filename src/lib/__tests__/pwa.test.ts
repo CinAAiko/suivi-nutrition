@@ -7,6 +7,8 @@ import {
   createSubAppManifest,
 } from '../pwa';
 import { PORTAL_APPS } from '../apps';
+import { GET as getDvdManifest } from '../../app/dvd/manifest.webmanifest/route';
+import { GET as getBackupManifest } from '../../app/backup/manifest.webmanifest/route';
 
 describe('createSubAppManifest', () => {
   it('maps options to a standardized standalone manifest with defaults', () => {
@@ -88,9 +90,10 @@ describe('createSubAppManifest', () => {
 });
 
 describe('PORTAL_APPS', () => {
-  it('registers Nutrition as active and DVDthèque as upcoming', () => {
+  it('registers Nutrition, DVDthèque and Sauvegardes as active standalone sub-apps', () => {
     const nutrition = PORTAL_APPS.find((app) => app.id === 'nutrition');
     const dvd = PORTAL_APPS.find((app) => app.id === 'dvd');
+    const backup = PORTAL_APPS.find((app) => app.id === 'backup');
 
     assert.ok(nutrition);
     assert.equal(nutrition.href, '/nutrition');
@@ -100,7 +103,47 @@ describe('PORTAL_APPS', () => {
     assert.ok(dvd);
     assert.equal(dvd.href, '/dvd');
     assert.equal(dvd.accentColor, '#f59e0b');
-    assert.equal(dvd.active, false);
-    assert.equal(dvd.badge, 'Bientôt');
+    assert.equal(dvd.active, true);
+    assert.equal(dvd.badge, undefined);
+
+    assert.ok(backup);
+    assert.equal(backup.href, '/backup');
+    assert.equal(backup.accentColor, '#38bdf8');
+    assert.equal(backup.icon, 'backup');
+    assert.equal(backup.active, true);
+  });
+});
+
+describe('DVD manifest route', () => {
+  it('serves a standalone manifest scoped to /dvd', async () => {
+    const response = getDvdManifest();
+    assert.equal(
+      response.headers.get('Content-Type'),
+      'application/manifest+json; charset=utf-8',
+    );
+    const body = (await response.json()) as Record<string, unknown>;
+    assert.equal(body.id, '/dvd');
+    assert.equal(body.start_url, '/dvd');
+    assert.equal(body.scope, '/dvd');
+    assert.equal(body.short_name, 'DVDthèque');
+    assert.equal(body.display, 'standalone');
+    assert.equal(body.theme_color, '#09090b');
+  });
+});
+
+describe('Backup manifest route', () => {
+  it('serves a standalone manifest scoped to /backup', async () => {
+    const response = getBackupManifest();
+    assert.equal(
+      response.headers.get('Content-Type'),
+      'application/manifest+json; charset=utf-8',
+    );
+    const body = (await response.json()) as Record<string, unknown>;
+    assert.equal(body.id, '/backup');
+    assert.equal(body.start_url, '/backup');
+    assert.equal(body.scope, '/backup');
+    assert.equal(body.short_name, 'Sauvegardes');
+    assert.equal(body.display, 'standalone');
+    assert.equal(body.theme_color, '#09090b');
   });
 });

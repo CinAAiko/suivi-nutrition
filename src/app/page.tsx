@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { ChevronRight, Disc3, LayoutGrid, Utensils } from 'lucide-react';
+import { ChevronRight, DatabaseBackup, Disc3, LayoutGrid, Utensils } from 'lucide-react';
 import { PORTAL_APPS, type PortalAppIcon } from '@/lib/apps';
 
 export const metadata: Metadata = {
@@ -17,6 +17,8 @@ function AppIcon({ icon, className }: { icon: PortalAppIcon; className?: string 
       return <Utensils className={className} />;
     case 'dvd':
       return <Disc3 className={className} />;
+    case 'backup':
+      return <DatabaseBackup className={className} />;
   }
 }
 

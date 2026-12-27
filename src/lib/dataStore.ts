@@ -38,6 +38,7 @@ import {
   roundSalt,
 } from './nutrition';
 import { getSupabaseClient, isSupabaseConfigured } from './supabase';
+import { fetchAllRows, insertInChunks } from './supabaseTransfer';
 
 // =============================================================================
 // Input Types
@@ -1632,89 +1633,67 @@ export async function exportAllData(): Promise<BackupPayload> {
   }
 
   const [
-    profilesRes,
-    foodsRes,
-    recipesRes,
-    recipeItemsRes,
-    mealsRes,
-    mealItemsRes,
-    weightLogsRes,
-    daySettingsRes,
+    profilesRows,
+    foodsRows,
+    recipesRows,
+    recipeItemsRows,
+    mealsRows,
+    mealItemsRows,
+    weightLogsRows,
+    daySettingsRows,
   ] = await Promise.all([
-    sb.from('profiles').select('*'),
-    sb.from('foods').select('*'),
-    sb.from('recipes').select('*'),
-    sb.from('recipe_items').select('*'),
-    sb.from('meals').select('*'),
-    sb.from('meal_items').select('*'),
-    sb.from('weight_logs').select('*'),
-    sb.from('quest_day_settings').select('*'),
+    fetchAllRows<Record<string, unknown>>('profiles', ['id'], { client: sb }),
+    fetchAllRows<Record<string, unknown>>('foods', ['id'], { client: sb }),
+    fetchAllRows<Record<string, unknown>>('recipes', ['id'], { client: sb }),
+    fetchAllRows<Record<string, unknown>>('recipe_items', ['id'], { client: sb }),
+    fetchAllRows<Record<string, unknown>>('meals', ['id'], { client: sb }),
+    fetchAllRows<Record<string, unknown>>('meal_items', ['id'], { client: sb }),
+    fetchAllRows<Record<string, unknown>>('weight_logs', ['id'], { client: sb }),
+    fetchAllRows<Record<string, unknown>>(
+      'quest_day_settings',
+      ['profile_id', 'local_date'],
+      { client: sb },
+    ),
   ]);
-
-  const errors = [
-    profilesRes.error,
-    foodsRes.error,
-    recipesRes.error,
-    recipeItemsRes.error,
-    mealsRes.error,
-    mealItemsRes.error,
-    weightLogsRes.error,
-    daySettingsRes.error,
-  ].filter(Boolean);
-  if (errors.length > 0) throw errors[0];
 
   return {
     version: 1,
     exported_at,
-    profiles: (profilesRes.data ?? []).map((r) =>
-      normalizeProfile(r as Record<string, unknown>),
-    ),
-    foods: (foodsRes.data ?? []).map((r) =>
-      normalizeFood(r as Record<string, unknown>),
-    ),
-    recipes: (recipesRes.data ?? []).map((r) => {
+    profiles: profilesRows.map((r) => normalizeProfile(r)),
+    foods: foodsRows.map((r) => normalizeFood(r)),
+    recipes: recipesRows.map((r) => {
       const rec = normalizeRecipe({
-        ...(r as Record<string, unknown>),
+        ...r,
         recipe_items: [],
       });
       const { items: _items, ...rest } = rec;
       void _items;
       return rest;
     }),
-    recipe_items: (recipeItemsRes.data ?? []).map((r) =>
-      normalizeRecipeItem(r as Record<string, unknown>),
-    ),
-    meals: (mealsRes.data ?? []).map((r) => {
+    recipe_items: recipeItemsRows.map((r) => normalizeRecipeItem(r)),
+    meals: mealsRows.map((r) => {
       const m = normalizeMeal({
-        ...(r as Record<string, unknown>),
+        ...r,
         meal_items: [],
       });
       const { items: _items, ...rest } = m;
       void _items;
       return rest;
     }),
-    meal_items: (mealItemsRes.data ?? []).map((r) =>
-      normalizeMealItem(r as Record<string, unknown>),
-    ),
-    weight_logs: (weightLogsRes.data ?? []).map((r) => {
-      const row = r as Record<string, unknown>;
-      return {
-        id: String(row.id),
-        profile_id: String(row.profile_id),
-        weight_kg: Number(row.weight_kg),
-        local_date: String(row.local_date),
-        recorded_at: String(row.recorded_at),
-      };
-    }),
-    quest_day_settings: (daySettingsRes.data ?? []).map((r) => {
-      const row = r as Record<string, unknown>;
-      return {
-        profile_id: String(row.profile_id),
-        local_date: String(row.local_date),
-        is_ignored: Boolean(row.is_ignored),
-        reason: row.reason ? String(row.reason) : null,
-      };
-    }),
+    meal_items: mealItemsRows.map((r) => normalizeMealItem(r)),
+    weight_logs: weightLogsRows.map((row) => ({
+      id: String(row.id),
+      profile_id: String(row.profile_id),
+      weight_kg: Number(row.weight_kg),
+      local_date: String(row.local_date),
+      recorded_at: String(row.recorded_at),
+    })),
+    quest_day_settings: daySettingsRows.map((row) => ({
+      profile_id: String(row.profile_id),
+      local_date: String(row.local_date),
+      is_ignored: Boolean(row.is_ignored),
+      reason: row.reason ? String(row.reason) : null,
+    })),
   };
 }
 
@@ -1800,8 +1779,8 @@ export async function importAllData(rawPayload: BackupPayload): Promise<void> {
     if (error) throw error;
   }
 
-  // Insert parent -> child
-  const insertions: Array<{ table: string; rows: unknown[] }> = [
+  // Insert parent -> child in bounded chunks
+  const insertions: Array<{ table: string; rows: object[] }> = [
     { table: 'profiles', rows: payload.profiles },
     { table: 'foods', rows: payload.foods },
     { table: 'recipes', rows: payload.recipes },
@@ -1813,7 +1792,6 @@ export async function importAllData(rawPayload: BackupPayload): Promise<void> {
   ];
   for (const step of insertions) {
     if (step.rows.length === 0) continue;
-    const { error } = await sb.from(step.table).insert(step.rows);
-    if (error) throw error;
+    await insertInChunks(step.table, step.rows, undefined, { client: sb });
   }
 }

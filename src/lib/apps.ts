@@ -1,4 +1,4 @@
-export type PortalAppIcon = 'nutrition' | 'dvd';
+export type PortalAppIcon = 'nutrition' | 'dvd' | 'backup';
 
 export interface PortalApp {
   id: string;
@@ -29,11 +29,21 @@ export const PORTAL_APPS: readonly PortalApp[] = [
     name: 'DVDthèque Famille',
     shortName: 'DVDthèque',
     description:
-      'Catalogue de DVD et films de la famille, prêts et envies de visionnage.',
+      'Collection de films et séries, étagères, prêts, visionnages par membre et tirage au sort.',
     href: '/dvd',
     accentColor: '#f59e0b',
     icon: 'dvd',
-    active: false,
-    badge: 'Bientôt',
+    active: true,
+  },
+  {
+    id: 'backup',
+    name: 'Sauvegardes',
+    shortName: 'Sauvegardes',
+    description:
+      'Export JSON et restauration complète ou fusionnée de Nutrition et DVDthèque.',
+    href: '/backup',
+    accentColor: '#38bdf8',
+    icon: 'backup',
+    active: true,
   },
 ] as const;
