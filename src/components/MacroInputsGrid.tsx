@@ -29,6 +29,7 @@ interface MacroInputsGridProps {
   onAiParsed: (data: ParsedAiFoodData) => void;
   onNotify: (message: string, tone?: 'success' | 'error') => void;
   refLabel?: string;
+  hideAiButtons?: boolean;
 }
 
 export function MacroInputsGrid({
@@ -37,6 +38,7 @@ export function MacroInputsGrid({
   onAiParsed,
   onNotify,
   refLabel,
+  hideAiButtons = false,
 }: MacroInputsGridProps) {
   const [pasteModalOpen, setPasteModalOpen] = useState(false);
   const [rawPaste, setRawPaste] = useState('');
@@ -87,34 +89,36 @@ export function MacroInputsGrid({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
           Macronutriments {refLabel ? `(${refLabel})` : ''}
         </span>
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={handleCopyPrompt}
-            className="inline-flex items-center gap-1 rounded-xl border border-[#27272a] bg-zinc-900 px-2.5 py-1.5 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-600"
-          >
-            <Copy className="h-3 w-3 text-[#10b981]" />
-            Copier prompt
-          </button>
-          <button
-            type="button"
-            onClick={handlePasteFill}
-            className="inline-flex items-center gap-1 rounded-xl border border-[#27272a] bg-zinc-900 px-2.5 py-1.5 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-600"
-          >
-            <ClipboardPaste className="h-3 w-3 text-[#38bdf8]" />
-            Coller &amp; Remplir JSON
-          </button>
-        </div>
+        {!hideAiButtons && (
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleCopyPrompt}
+              className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 px-2.5 py-1.5 text-[11px] font-medium text-zinc-800 dark:text-zinc-200 transition hover:border-[var(--border-strong)]"
+            >
+              <Copy className="h-3 w-3 text-emerald-700 dark:text-[#10b981]" />
+              Copier prompt
+            </button>
+            <button
+              type="button"
+              onClick={handlePasteFill}
+              className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 px-2.5 py-1.5 text-[11px] font-medium text-zinc-800 dark:text-zinc-200 transition hover:border-[var(--border-strong)]"
+            >
+              <ClipboardPaste className="h-3 w-3 text-sky-700 dark:text-[#38bdf8]" />
+              Coller &amp; Remplir JSON
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-2 gap-2.5">
         {MACRO_FIELDS.map((field) => (
           <label
             key={field.key}
-            className={`flex flex-col rounded-2xl border bg-zinc-950/70 px-3 py-2 transition ${field.borderClass} focus-within:ring-1 focus-within:ring-white/10`}
+            className={`flex flex-col rounded-2xl border bg-[var(--bg-surface)] px-3 py-2 transition ${field.borderClass} focus-within:ring-1 focus-within:ring-white/10`}
           >
             <span className={`text-[11px] font-medium ${field.textClass}`}>
               {field.label}
@@ -125,7 +129,7 @@ export function MacroInputsGrid({
               placeholder="0"
               value={values[field.key]}
               onChange={(e) => onChange(field.key, e.target.value)}
-              className="mt-0.5 w-full bg-transparent text-base font-semibold tabular-nums text-white placeholder-zinc-600 outline-none"
+              className="mt-0.5 w-full bg-transparent text-base font-semibold tabular-nums text-[var(--text-primary)] placeholder-zinc-400 dark:placeholder-zinc-600 outline-none"
             />
           </label>
         ))}
@@ -133,9 +137,9 @@ export function MacroInputsGrid({
 
       {pasteModalOpen && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-3 backdrop-blur-sm sm:items-center">
-          <div className="w-full max-w-md rounded-3xl border border-[#27272a] bg-[#121216] p-4 shadow-2xl">
+          <div className="w-full max-w-md rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 shadow-2xl">
             <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-white">
+              <h3 className="text-sm font-semibold text-[var(--text-primary)]">
                 Coller le JSON nutritionnel
               </h3>
               <button
@@ -144,7 +148,7 @@ export function MacroInputsGrid({
                   setPasteModalOpen(false);
                   setPasteError('');
                 }}
-                className="rounded-xl p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-white"
+                className="rounded-xl p-1.5 text-[var(--text-secondary)] hover:bg-zinc-200 dark:hover:bg-zinc-200 dark:bg-zinc-800 hover:text-[var(--text-primary)]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -157,10 +161,10 @@ export function MacroInputsGrid({
                 setPasteError('');
               }}
               placeholder='{"name":"...","food_type":"solid","ref_basis":"per_100","categories":[],"protein":20,"calories":150,...}'
-              className="w-full rounded-2xl border border-[#27272a] bg-zinc-950 p-3 font-mono text-xs text-zinc-100 placeholder-zinc-600 outline-none focus:border-[#10b981]"
+              className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 font-mono text-xs text-[var(--text-primary)] placeholder-zinc-400 dark:placeholder-zinc-600 outline-none focus:border-[#10b981]"
             />
             {pasteError && (
-              <p className="mt-2 text-xs text-red-400">{pasteError}</p>
+              <p className="mt-2 text-xs text-red-600 dark:text-red-400">{pasteError}</p>
             )}
             <div className="mt-3 flex gap-2">
               <button
@@ -169,7 +173,7 @@ export function MacroInputsGrid({
                   setPasteModalOpen(false);
                   setPasteError('');
                 }}
-                className="flex-1 rounded-2xl border border-[#27272a] bg-zinc-900 py-2.5 text-xs font-semibold text-zinc-300"
+                className="flex-1 rounded-2xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 py-2.5 text-xs font-semibold text-zinc-700 dark:text-zinc-300"
               >
                 Annuler
               </button>

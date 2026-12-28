@@ -1,4 +1,8 @@
-import { createManifestResponse, createSubAppManifest } from '@/lib/pwa';
+import {
+  DVD_PWA_ICONS,
+  createManifestResponse,
+  createSubAppManifest,
+} from '@/lib/pwa';
 
 export const dynamic = 'force-static';
 
@@ -14,6 +18,7 @@ export function GET(): Response {
     backgroundColor: '#09090b',
     themeColor: '#09090b',
     orientation: 'any',
+    icons: [...DVD_PWA_ICONS],
   });
 
   return createManifestResponse(manifest);

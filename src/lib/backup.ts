@@ -1027,6 +1027,45 @@ export function validateAndNormalizeDvdSection(raw: unknown): DvdBackupTables {
       i,
       false,
     );
+    if (row.owner_member_ids !== undefined) {
+      if (!Array.isArray(row.owner_member_ids)) {
+        throw new Error(
+          `Champ invalide : dvd_items[${i}].owner_member_ids doit être un tableau.`,
+        );
+      }
+      for (const entry of row.owner_member_ids) {
+        if (typeof entry !== 'string' || !entry.trim()) {
+          throw new Error(
+            `Champ invalide : dvd_items[${i}].owner_member_ids contient une valeur invalide.`,
+          );
+        }
+        assertFk(
+          memberIds,
+          entry.trim(),
+          'dvd_items',
+          'owner_member_ids',
+          'dvd_members',
+          i,
+          true,
+        );
+      }
+    } else if (row.owner_member_id !== undefined) {
+      const ownerMemberId = assertOptionalString(
+        row,
+        'owner_member_id',
+        'dvd_items',
+        i,
+      );
+      assertFk(
+        memberIds,
+        ownerMemberId,
+        'dvd_items',
+        'owner_member_id',
+        'dvd_members',
+        i,
+        false,
+      );
+    }
     itemIds.add(id);
   });
 
@@ -1048,6 +1087,45 @@ export function validateAndNormalizeDvdSection(raw: unknown): DvdBackupTables {
       i,
       false,
     );
+    if (row.owner_member_ids !== undefined) {
+      if (!Array.isArray(row.owner_member_ids)) {
+        throw new Error(
+          `Champ invalide : dvd_seasons[${i}].owner_member_ids doit être un tableau.`,
+        );
+      }
+      for (const entry of row.owner_member_ids) {
+        if (typeof entry !== 'string' || !entry.trim()) {
+          throw new Error(
+            `Champ invalide : dvd_seasons[${i}].owner_member_ids contient une valeur invalide.`,
+          );
+        }
+        assertFk(
+          memberIds,
+          entry.trim(),
+          'dvd_seasons',
+          'owner_member_ids',
+          'dvd_members',
+          i,
+          true,
+        );
+      }
+    } else if (row.owner_member_id !== undefined) {
+      const ownerMemberId = assertOptionalString(
+        row,
+        'owner_member_id',
+        'dvd_seasons',
+        i,
+      );
+      assertFk(
+        memberIds,
+        ownerMemberId,
+        'dvd_seasons',
+        'owner_member_id',
+        'dvd_members',
+        i,
+        false,
+      );
+    }
     seasonIds.add(id);
   });
 

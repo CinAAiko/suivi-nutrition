@@ -219,9 +219,9 @@ export function TrendsModule({
     <div className="space-y-4">
       {/* Subtle cache status + manual refresh button */}
       <div className="flex items-center justify-between gap-2 px-0.5">
-        <p className="text-[11px] text-zinc-400">
+        <p className="text-[11px] text-[var(--text-secondary)]">
           {profile.name} · données en cache depuis le{' '}
-          <span className="tabular-nums text-zinc-300">{loadedFromDate}</span>
+          <span className="tabular-nums text-zinc-700 dark:text-zinc-300">{loadedFromDate}</span>
         </p>
         <button
           type="button"
@@ -229,7 +229,7 @@ export function TrendsModule({
           disabled={refreshing || loading}
           aria-label="Actualiser les tendances"
           title="Actualiser"
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#27272a] bg-[#121216] text-zinc-300 transition hover:text-[#38bdf8] active:scale-95 disabled:opacity-50"
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-zinc-700 dark:text-zinc-300 transition hover:text-sky-700 dark:text-[#38bdf8] active:scale-95 disabled:opacity-50"
         >
           <RefreshCw
             className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`}
@@ -238,7 +238,7 @@ export function TrendsModule({
       </div>
 
       {loading && dailyMacros.length === 0 ? (
-        <div className="rounded-3xl border border-[#27272a] bg-[#121216] p-8 text-center text-xs text-zinc-400">
+        <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-8 text-center text-xs text-[var(--text-secondary)]">
           Chargement des statistiques...
         </div>
       ) : activeTab === 'deficit' ? (

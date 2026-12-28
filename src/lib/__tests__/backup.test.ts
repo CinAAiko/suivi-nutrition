@@ -233,6 +233,7 @@ function makeDvdFixture(suffix = 'a'): DvdBackupTables {
         presence_status: 'on_shelf',
         loaned_to: null,
         loaned_at: null,
+        owner_member_ids: [],
         is_exact: true,
         note: null,
         created_at: '2026-12-01T10:00:00.000Z',
@@ -252,6 +253,7 @@ function makeDvdFixture(suffix = 'a'): DvdBackupTables {
         presence_status: 'on_shelf',
         loaned_to: null,
         loaned_at: null,
+        owner_member_ids: [],
       },
     ],
     dvd_watches: [

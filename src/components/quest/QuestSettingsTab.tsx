@@ -239,15 +239,15 @@ export function QuestSettingsTab({
   return (
     <div className="space-y-4">
       {/* 1. Objectifs de poids */}
-      <section className="space-y-4 rounded-3xl border border-[#27272a] bg-[#121216] p-4">
-        <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
+      <section className="space-y-4 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-4">
+        <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
           Objectifs de poids
         </h2>
 
         {/* Poids de départ J0 */}
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-zinc-200">
+            <span className="text-xs font-medium text-zinc-800 dark:text-zinc-200">
               Poids de départ (J0)
             </span>
             <div className="flex items-center gap-1">
@@ -257,9 +257,9 @@ export function QuestSettingsTab({
                 value={startWeight}
                 onChange={(e) => setStartWeight(e.target.value)}
                 placeholder="ex. 104.0"
-                className="w-24 rounded-xl border border-[#27272a] bg-zinc-950 px-3 py-1.5 text-right text-sm font-bold tabular-nums text-white outline-none focus:border-[#f97316]"
+                className="w-24 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-right text-sm font-bold tabular-nums text-[var(--text-primary)] outline-none focus:border-[#f97316]"
               />
-              <span className="text-xs text-zinc-400">kg</span>
+              <span className="text-xs text-[var(--text-secondary)]">kg</span>
             </div>
           </div>
           <div className="grid grid-cols-4 gap-1.5">
@@ -268,7 +268,7 @@ export function QuestSettingsTab({
                 key={`s-${d}`}
                 type="button"
                 onClick={() => stepValue(startWeight, setStartWeight, d)}
-                className="rounded-xl border border-[#27272a] bg-zinc-950 py-1.5 text-[11px] font-semibold text-zinc-300 active:bg-zinc-800"
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-1.5 text-[11px] font-semibold text-zinc-700 dark:text-zinc-300 active:bg-zinc-200 dark:active:bg-zinc-200 dark:bg-zinc-800"
               >
                 {d > 0 ? `+${d}` : d} kg
               </button>
@@ -277,9 +277,9 @@ export function QuestSettingsTab({
         </div>
 
         {/* Poids objectif */}
-        <div className="space-y-2 border-t border-[#27272a]/70 pt-3">
+        <div className="space-y-2 border-t border-[var(--border-subtle)] pt-3">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-zinc-200">
+            <span className="text-xs font-medium text-zinc-800 dark:text-zinc-200">
               Poids objectif
             </span>
             <div className="flex items-center gap-1">
@@ -289,9 +289,9 @@ export function QuestSettingsTab({
                 value={targetWeight}
                 onChange={(e) => setTargetWeight(e.target.value)}
                 placeholder="ex. 85.0"
-                className="w-24 rounded-xl border border-[#27272a] bg-zinc-950 px-3 py-1.5 text-right text-sm font-bold tabular-nums text-white outline-none focus:border-[#f97316]"
+                className="w-24 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-right text-sm font-bold tabular-nums text-[var(--text-primary)] outline-none focus:border-[#f97316]"
               />
-              <span className="text-xs text-zinc-400">kg</span>
+              <span className="text-xs text-[var(--text-secondary)]">kg</span>
             </div>
           </div>
           <div className="grid grid-cols-4 gap-1.5">
@@ -300,7 +300,7 @@ export function QuestSettingsTab({
                 key={`t-${d}`}
                 type="button"
                 onClick={() => stepValue(targetWeight, setTargetWeight, d)}
-                className="rounded-xl border border-[#27272a] bg-zinc-950 py-1.5 text-[11px] font-semibold text-zinc-300 active:bg-zinc-800"
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-1.5 text-[11px] font-semibold text-zinc-700 dark:text-zinc-300 active:bg-zinc-200 dark:active:bg-zinc-200 dark:bg-zinc-800"
               >
                 {d > 0 ? `+${d}` : d} kg
               </button>
@@ -308,20 +308,20 @@ export function QuestSettingsTab({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 rounded-2xl border border-[#27272a] bg-zinc-950/70 p-3 text-center">
+        <div className="grid grid-cols-2 gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-center">
           <div>
-            <div className="text-[9px] font-bold uppercase tracking-wider text-zinc-500">
+            <div className="text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
               Delta à perdre
             </div>
-            <div className="text-base font-extrabold tabular-nums text-[#f97316]">
+            <div className="text-base font-extrabold tabular-nums text-orange-600 dark:text-[#f97316]">
               {deltaKg > 0 ? `−${formatNumber(deltaKg, 1)} kg` : '—'}
             </div>
           </div>
           <div>
-            <div className="text-[9px] font-bold uppercase tracking-wider text-zinc-500">
+            <div className="text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
               Delta calories (7 700/kg)
             </div>
-            <div className="text-base font-extrabold tabular-nums text-[#eab308]">
+            <div className="text-base font-extrabold tabular-nums text-yellow-700 dark:text-[#eab308]">
               {deltaKcal > 0 ? `${formatNumber(deltaKcal, 0)} kcal` : '—'}
             </div>
           </div>
@@ -329,15 +329,15 @@ export function QuestSettingsTab({
       </section>
 
       {/* 2. Date de départ (J0) */}
-      <section className="space-y-3 rounded-3xl border border-[#27272a] bg-[#121216] p-4">
-        <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
+      <section className="space-y-3 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-4">
+        <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
           Date de départ (J0)
         </h2>
         <input
           type="date"
           value={startDate}
           onChange={(e) => setStartDate(e.target.value)}
-          className="w-full rounded-xl border border-[#27272a] bg-zinc-950 px-3 py-2.5 text-xs font-medium text-white outline-none focus:border-[#f97316]"
+          className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5 text-xs font-medium text-[var(--text-primary)] outline-none focus:border-[#f97316]"
         />
         <div className="grid grid-cols-4 gap-1.5">
           {[
@@ -352,7 +352,7 @@ export function QuestSettingsTab({
               onClick={() =>
                 setStartDate(addDaysLocalDate(getTodayLocalDate(), preset.offset))
               }
-              className="rounded-xl border border-[#27272a] bg-zinc-950 py-1.5 text-[10px] font-semibold text-zinc-300 active:bg-zinc-800"
+              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-1.5 text-[10px] font-semibold text-zinc-700 dark:text-zinc-300 active:bg-zinc-200 dark:active:bg-zinc-200 dark:bg-zinc-800"
             >
               {preset.label}
             </button>
@@ -361,14 +361,14 @@ export function QuestSettingsTab({
       </section>
 
       {/* 3. Poids actuel (saisie manuelle uniquement) */}
-      <section className="space-y-3 rounded-3xl border border-[#27272a] bg-[#121216] p-4">
+      <section className="space-y-3 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-4">
         <div className="flex items-center justify-between">
-          <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-zinc-400">
-            <Scale className="h-3.5 w-3.5 text-[#22d3ee]" />
+          <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+            <Scale className="h-3.5 w-3.5 text-cyan-700 dark:text-[#22d3ee]" />
             Poids actuel (saisie manuelle)
           </h2>
           {latestLog && (
-            <span className="text-[10px] text-zinc-500">
+            <span className="text-[10px] text-[var(--text-muted)]">
               Dernier : {formatNumber(latestLog.weight_kg, 1)} kg (
               {formatFrenchShortDate(latestLog.local_date)})
             </span>
@@ -381,7 +381,7 @@ export function QuestSettingsTab({
             value={manualWeight}
             onChange={(e) => setManualWeight(e.target.value)}
             placeholder="ex. 102.4"
-            className="flex-1 rounded-xl border border-[#27272a] bg-zinc-950 px-3 py-2.5 text-sm font-bold tabular-nums text-white outline-none focus:border-[#22d3ee]"
+            className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5 text-sm font-bold tabular-nums text-[var(--text-primary)] outline-none focus:border-[#22d3ee]"
           />
           <button
             type="button"
@@ -395,29 +395,29 @@ export function QuestSettingsTab({
       </section>
 
       {/* 4. Paramètres physiologiques & Formules */}
-      <section className="space-y-3 rounded-3xl border border-[#27272a] bg-[#121216] p-4">
-        <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
+      <section className="space-y-3 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-4">
+        <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
           Paramètres physiologiques &amp; Formules
         </h2>
 
         <div>
-          <label className="mb-1 block text-[10px] font-semibold uppercase text-zinc-500">
+          <label className="mb-1 block text-[10px] font-semibold uppercase text-[var(--text-muted)]">
             Nom du profil
           </label>
           <input
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="w-full rounded-xl border border-[#27272a] bg-zinc-950 px-3 py-2 text-xs text-white outline-none focus:border-[#f97316]"
+            className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[#f97316]"
           />
         </div>
 
-        <div className="grid grid-cols-2 rounded-2xl border border-[#27272a] bg-zinc-950 p-1">
+        <div className="grid grid-cols-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1">
           <button
             type="button"
             onClick={() => setSex('male')}
             className={`rounded-xl py-2 text-xs font-semibold transition ${
-              sex === 'male' ? 'bg-[#3b82f6]/20 text-[#38bdf8]' : 'text-zinc-400'
+              sex === 'male' ? 'bg-[#3b82f6]/20 text-sky-700 dark:text-[#38bdf8]' : 'text-[var(--text-secondary)]'
             }`}
           >
             Homme
@@ -426,7 +426,7 @@ export function QuestSettingsTab({
             type="button"
             onClick={() => setSex('female')}
             className={`rounded-xl py-2 text-xs font-semibold transition ${
-              sex === 'female' ? 'bg-pink-500/20 text-pink-300' : 'text-zinc-400'
+              sex === 'female' ? 'bg-pink-500/20 text-pink-300' : 'text-[var(--text-secondary)]'
             }`}
           >
             Femme
@@ -435,7 +435,7 @@ export function QuestSettingsTab({
 
         <div className="grid grid-cols-2 gap-2">
           <div>
-            <label className="mb-1 block text-[10px] font-semibold uppercase text-zinc-500">
+            <label className="mb-1 block text-[10px] font-semibold uppercase text-[var(--text-muted)]">
               Taille (cm)
             </label>
             <input
@@ -444,25 +444,25 @@ export function QuestSettingsTab({
               value={heightCm}
               onChange={(e) => setHeightCm(e.target.value)}
               placeholder="ex. 178"
-              className="w-full rounded-xl border border-[#27272a] bg-zinc-950 px-3 py-2 text-xs font-semibold tabular-nums text-white outline-none focus:border-[#f97316]"
+              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-semibold tabular-nums text-[var(--text-primary)] outline-none focus:border-[#f97316]"
             />
           </div>
           <div>
-            <label className="mb-1 block text-[10px] font-semibold uppercase text-zinc-500">
+            <label className="mb-1 block text-[10px] font-semibold uppercase text-[var(--text-muted)]">
               Date de naissance {age !== null ? `(${age} ans)` : ''}
             </label>
             <input
               type="date"
               value={birthDate}
               onChange={(e) => setBirthDate(e.target.value)}
-              className="w-full rounded-xl border border-[#27272a] bg-zinc-950 px-3 py-2 text-xs text-white outline-none focus:border-[#f97316]"
+              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[#f97316]"
             />
           </div>
         </div>
 
         <div className="grid grid-cols-2 gap-2">
           <div>
-            <label className="mb-1 block text-[10px] font-semibold uppercase text-zinc-500">
+            <label className="mb-1 block text-[10px] font-semibold uppercase text-[var(--text-muted)]">
               Facteur d&apos;activité
             </label>
             <input
@@ -470,14 +470,14 @@ export function QuestSettingsTab({
               inputMode="decimal"
               value={activityFactor}
               onChange={(e) => setActivityFactor(e.target.value)}
-              className="w-full rounded-xl border border-[#27272a] bg-zinc-950 px-3 py-2 text-xs font-semibold tabular-nums text-white outline-none focus:border-[#f97316]"
+              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-semibold tabular-nums text-[var(--text-primary)] outline-none focus:border-[#f97316]"
             />
           </div>
           <div>
-            <label className="mb-1 block text-[10px] font-semibold uppercase text-zinc-500">
+            <label className="mb-1 block text-[10px] font-semibold uppercase text-[var(--text-muted)]">
               Équivalent graisse
             </label>
-            <div className="rounded-xl border border-[#27272a] bg-zinc-950/60 px-3 py-2 text-xs font-semibold text-zinc-400">
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-semibold text-[var(--text-secondary)]">
               7 700 kcal / kg
             </div>
           </div>
@@ -485,11 +485,11 @@ export function QuestSettingsTab({
       </section>
 
       {/* 5. Encart récapitulatif Mifflin-St Jeor */}
-      <section className="space-y-3 rounded-3xl border border-[#27272a] bg-[#121216] p-4">
-        <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
+      <section className="space-y-3 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-4">
+        <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
           Formule de Mifflin-St Jeor
         </h2>
-        <p className="rounded-xl bg-zinc-950/80 px-3 py-2 font-mono text-[10px] leading-relaxed text-zinc-400">
+        <p className="rounded-xl bg-[var(--bg-surface)] px-3 py-2 font-mono text-[10px] leading-relaxed text-[var(--text-secondary)]">
           {sex === 'male'
             ? 'Homme : 10 × poids(kg) + 6.25 × taille(cm) − 5 × âge + 5'
             : 'Femme : 10 × poids(kg) + 6.25 × taille(cm) − 5 × âge − 161'}
@@ -497,18 +497,18 @@ export function QuestSettingsTab({
 
         <div className="grid grid-cols-2 gap-2.5">
           <div className="rounded-2xl border border-[#3b82f6]/40 bg-[#3b82f6]/10 p-3">
-            <div className="text-[10px] font-bold uppercase text-[#38bdf8]">
+            <div className="text-[10px] font-bold uppercase text-sky-700 dark:text-[#38bdf8]">
               BMR (Repos strict)
             </div>
-            <div className="mt-1 text-lg font-extrabold tabular-nums text-[#38bdf8]">
+            <div className="mt-1 text-lg font-extrabold tabular-nums text-sky-700 dark:text-[#38bdf8]">
               {previewBmr !== null ? `${formatNumber(previewBmr, 0)} kcal` : '—'}
             </div>
           </div>
           <div className="rounded-2xl border border-[#f97316]/40 bg-[#f97316]/10 p-3">
-            <div className="text-[10px] font-bold uppercase text-[#fb923c]">
+            <div className="text-[10px] font-bold uppercase text-orange-700 dark:text-[#fb923c]">
               Socle Quotidien (×{formatNumber(parsedActivity, 2)})
             </div>
-            <div className="mt-1 text-lg font-extrabold tabular-nums text-[#f97316]">
+            <div className="mt-1 text-lg font-extrabold tabular-nums text-orange-600 dark:text-[#f97316]">
               {previewBaseline !== null
                 ? `${formatNumber(previewBaseline, 0)} kcal`
                 : '—'}
@@ -529,12 +529,12 @@ export function QuestSettingsTab({
       </button>
 
       {/* 7. Sauvegarde Export / Import JSON */}
-      <section className="space-y-3 rounded-3xl border border-[#27272a] bg-[#121216] p-4">
+      <section className="space-y-3 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-4">
         <div>
-          <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
             Sauvegarde &amp; Restauration (JSON)
           </h2>
-          <p className="mt-1 text-[11px] text-zinc-500">
+          <p className="mt-1 text-[11px] text-[var(--text-muted)]">
             Exporte ou restaure l&apos;ensemble des données (2 profils, aliments,
             recettes, repas, pesées et réglages Quête).
           </p>
@@ -544,18 +544,18 @@ export function QuestSettingsTab({
             type="button"
             onClick={handleExportJson}
             disabled={saving}
-            className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#27272a] bg-zinc-950 py-2.5 text-xs font-semibold text-zinc-200 hover:border-[#10b981] disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-2.5 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:border-[#10b981] disabled:opacity-50"
           >
-            <Download className="h-3.5 w-3.5 text-[#10b981]" />
+            <Download className="h-3.5 w-3.5 text-emerald-700 dark:text-[#10b981]" />
             Exporter JSON
           </button>
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={saving}
-            className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#27272a] bg-zinc-950 py-2.5 text-xs font-semibold text-zinc-200 hover:border-[#f97316] disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-2.5 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:border-[#f97316] disabled:opacity-50"
           >
-            <Upload className="h-3.5 w-3.5 text-[#f97316]" />
+            <Upload className="h-3.5 w-3.5 text-orange-600 dark:text-[#f97316]" />
             Importer JSON
           </button>
         </div>

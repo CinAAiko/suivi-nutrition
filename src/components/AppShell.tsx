@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ChevronLeft, Flame, RefreshCw, TrendingUp, User, Utensils } from 'lucide-react';
+import { AlertTriangle, Flame, Menu, RefreshCw, TrendingUp, User, Utensils } from 'lucide-react';
 import type {
   ActiveModule,
   DailyCalorieRow,
@@ -542,41 +542,41 @@ export function AppShell() {
 
   if (initError) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#09090b] p-5 text-zinc-100">
-        <div className="w-full max-w-md space-y-4 rounded-3xl border border-red-500/40 bg-[#121216] p-5 shadow-2xl">
+      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-app)] p-5 text-[var(--text-primary)]">
+        <div className="w-full max-w-md space-y-4 rounded-3xl border border-red-500/40 bg-[var(--bg-card)] p-5 shadow-2xl">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-red-500/15 text-red-400">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-red-500/15 text-red-600 dark:text-red-400">
               <AlertTriangle className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="text-sm font-bold text-white">
+              <h1 className="text-sm font-bold text-[var(--text-primary)]">
                 Erreur de connexion Supabase
               </h1>
-              <p className="text-[11px] text-zinc-400">
+              <p className="text-[11px] text-[var(--text-secondary)]">
                 L&apos;application n&apos;a pas pu charger vos données.
               </p>
             </div>
           </div>
 
-          <div className="rounded-2xl border border-[#27272a] bg-zinc-950 p-3 font-mono text-[11px] leading-relaxed text-red-300 break-words">
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 font-mono text-[11px] leading-relaxed text-red-700 dark:text-red-300 break-words">
             {initError}
           </div>
 
-          <ul className="space-y-1.5 text-[11px] leading-relaxed text-zinc-400">
+          <ul className="space-y-1.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
             <li>
-              • Vérifiez que <code className="text-zinc-200">NEXT_PUBLIC_SUPABASE_ANON_KEY</code>{' '}
-              est bien la clé publique (<code className="text-zinc-200">sb_publishable_...</code>{' '}
-              ou <code className="text-zinc-200">anon</code> legacy), et non une clé secrète (
-              <code className="text-zinc-200">sb_secret_...</code>).
+              • Vérifiez que <code className="text-zinc-800 dark:text-zinc-200">NEXT_PUBLIC_SUPABASE_ANON_KEY</code>{' '}
+              est bien la clé publique (<code className="text-zinc-800 dark:text-zinc-200">sb_publishable_...</code>{' '}
+              ou <code className="text-zinc-800 dark:text-zinc-200">anon</code> legacy), et non une clé secrète (
+              <code className="text-zinc-800 dark:text-zinc-200">sb_secret_...</code>).
             </li>
             <li>
-              • Exécutez <code className="text-zinc-200">supabase/schema.sql</code> dans le SQL
-              Editor de Supabase (ou <code className="text-zinc-200">supabase/migrations/20261220_update_rpcs.sql</code>{' '}
+              • Exécutez <code className="text-zinc-800 dark:text-zinc-200">supabase/schema.sql</code> dans le SQL
+              Editor de Supabase (ou <code className="text-zinc-800 dark:text-zinc-200">supabase/migrations/20261220_update_rpcs.sql</code>{' '}
               si les tables existent déjà).
             </li>
             <li>
-              • Après toute modification de <code className="text-zinc-200">.env.local</code>,
-              redémarrez <code className="text-zinc-200">npm run dev</code>.
+              • Après toute modification de <code className="text-zinc-800 dark:text-zinc-200">.env.local</code>,
+              redémarrez <code className="text-zinc-800 dark:text-zinc-200">npm run dev</code>.
             </li>
           </ul>
 
@@ -595,37 +595,37 @@ export function AppShell() {
 
   if (loading || !activeProfile) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#09090b] text-xs text-zinc-400">
+      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-app)] text-xs text-[var(--text-secondary)]">
         Initialisation...
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#09090b] text-zinc-100">
+    <div className="min-h-screen bg-[var(--bg-app)] text-[var(--text-primary)]">
       <ToastBanner toast={toast} />
 
       {/* Top Header */}
-      <header className="sticky top-0 z-30 border-b border-[#27272a]/80 bg-[#09090b]/85 px-3 py-2.5 backdrop-blur-md safe-pt">
+      <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[#f4f4f5]/85 dark:bg-[#09090b]/85 px-3 py-2.5 backdrop-blur-md safe-pt">
         <div className="mx-auto flex max-w-md items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
-            className="inline-flex items-center gap-1 rounded-2xl border border-[#27272a] bg-[#121216] px-2.5 py-1.5 text-xs font-semibold text-zinc-200 transition active:scale-95"
+            aria-label="Ouvrir le menu"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-zinc-800 transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] active:scale-95 dark:text-zinc-200"
           >
-            <ChevronLeft className="h-3.5 w-3.5 text-zinc-400" />
-            Menu
+            <Menu className="h-4 w-4" />
           </button>
 
           <div className="flex min-w-0 items-center gap-1.5">
             {activeModule === 'nutrition' ? (
-              <Utensils className="h-4 w-4 shrink-0 text-[#10b981]" />
+              <Utensils className="h-4 w-4 shrink-0 text-emerald-700 dark:text-[#10b981]" />
             ) : activeModule === 'quest' ? (
-              <Flame className="h-4 w-4 shrink-0 text-[#f97316]" />
+              <Flame className="h-4 w-4 shrink-0 text-orange-600 dark:text-[#f97316]" />
             ) : (
-              <TrendingUp className="h-4 w-4 shrink-0 text-[#38bdf8]" />
+              <TrendingUp className="h-4 w-4 shrink-0 text-sky-700 dark:text-[#38bdf8]" />
             )}
-            <h1 className="truncate text-sm font-bold text-white">
+            <h1 className="truncate text-sm font-bold text-[var(--text-primary)]">
               {activeModule === 'nutrition'
                 ? 'Suivi Alimentaire'
                 : activeModule === 'quest'
@@ -637,9 +637,9 @@ export function AppShell() {
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
-            className="inline-flex max-w-[110px] items-center gap-1 rounded-full border border-[#27272a] bg-[#121216] px-2.5 py-1 text-[10px] font-medium text-zinc-300"
+            className="inline-flex max-w-[110px] items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1 text-[10px] font-medium text-zinc-700 dark:text-zinc-300"
           >
-            <User className="h-3 w-3 shrink-0 text-zinc-400" />
+            <User className="h-3 w-3 shrink-0 text-[var(--text-secondary)]" />
             <span className="truncate">{activeProfile.name}</span>
           </button>
         </div>

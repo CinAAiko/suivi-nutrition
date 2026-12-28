@@ -22,22 +22,22 @@ const SUGAR_SOURCE_META: Record<
     label: 'Naturel',
     shortLabel: 'Nat.',
     percentText: '0%',
-    activeClass: 'border-[#10b981]/60 bg-[#10b981]/20 text-[#10b981]',
-    badgeClass: 'bg-[#10b981]/15 text-[#10b981] border-[#10b981]/30',
+    activeClass: 'border-[#10b981]/60 bg-[#10b981]/20 text-emerald-700 dark:text-[#10b981]',
+    badgeClass: 'bg-[#10b981]/15 text-emerald-700 dark:text-[#10b981] border-[#10b981]/30',
   },
   mixed: {
     label: 'Mixte',
     shortLabel: 'Mix.',
     percentText: '50%',
-    activeClass: 'border-amber-500/60 bg-amber-500/20 text-amber-300',
-    badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+    activeClass: 'border-amber-500/60 bg-amber-500/20 text-amber-700 dark:text-amber-300',
+    badgeClass: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30',
   },
   added: {
     label: 'Ajouté',
     shortLabel: 'Aj.',
     percentText: '100%',
-    activeClass: 'border-[#f43f5e]/60 bg-[#f43f5e]/20 text-[#f43f5e]',
-    badgeClass: 'bg-[#f43f5e]/15 text-[#f43f5e] border-[#f43f5e]/30',
+    activeClass: 'border-[#f43f5e]/60 bg-[#f43f5e]/20 text-rose-600 dark:text-[#f43f5e]',
+    badgeClass: 'bg-[#f43f5e]/15 text-rose-600 dark:text-[#f43f5e] border-[#f43f5e]/30',
   },
 };
 
@@ -47,20 +47,52 @@ interface SugarSourceSelectorProps {
   value: SugarSource;
   onChange: (value: SugarSource) => void;
   compact?: boolean;
+  inline?: boolean;
 }
 
 export function SugarSourceSelector({
   value,
   onChange,
   compact = false,
+  inline = false,
 }: SugarSourceSelectorProps) {
+  if (inline) {
+    return (
+      <div className="flex items-center gap-2.5">
+        <span className="shrink-0 whitespace-nowrap text-xs font-semibold text-[var(--text-secondary)]">
+          Origine
+        </span>
+        <div className="grid flex-1 grid-cols-3 gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1">
+          {ORDER.map((source) => {
+            const meta = SUGAR_SOURCE_META[source];
+            const active = value === source;
+            return (
+              <button
+                key={source}
+                type="button"
+                onClick={() => onChange(source)}
+                className={`whitespace-nowrap rounded-xl border py-1.5 text-xs font-semibold transition active:scale-[0.98] ${
+                  active
+                    ? meta.activeClass
+                    : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {meta.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
           Origine des sucres
         </span>
-        <span className="text-[10px] text-zinc-500">
+        <span className="text-[10px] text-[var(--text-muted)]">
           {value === 'natural'
             ? '0 % ajouté (fruit, lait nature)'
             : value === 'mixed'
@@ -68,7 +100,7 @@ export function SugarSourceSelector({
               : '100 % ajouté (sucré / transformé)'}
         </span>
       </div>
-      <div className="grid grid-cols-3 gap-1 rounded-2xl border border-[#27272a] bg-zinc-950 p-1">
+      <div className="grid grid-cols-3 gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1">
         {ORDER.map((source) => {
           const meta = SUGAR_SOURCE_META[source];
           const active = value === source;
@@ -82,7 +114,7 @@ export function SugarSourceSelector({
               } ${
                 active
                   ? meta.activeClass
-                  : 'border-transparent text-zinc-400 hover:text-zinc-200'
+                  : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               {meta.label} ({meta.percentText})

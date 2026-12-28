@@ -74,11 +74,11 @@ export function DvdTagInput({
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-baseline justify-between gap-1">
-        <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+        <label className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
           {label}
         </label>
         {helperText && (
-          <span className="text-[10px] text-zinc-500">{helperText}</span>
+          <span className="text-[10px] text-[var(--text-muted)]">{helperText}</span>
         )}
       </div>
 
@@ -87,7 +87,7 @@ export function DvdTagInput({
           {values.map((val, idx) => (
             <span
               key={val}
-              className="inline-flex items-center gap-1 rounded-full border border-[#f59e0b]/40 bg-[#f59e0b]/15 px-2.5 py-1 text-xs font-medium text-amber-200"
+              className="inline-flex items-center gap-1 rounded-full border border-[#f59e0b]/40 bg-[#f59e0b]/15 px-2.5 py-1 text-xs font-medium text-amber-800 dark:text-amber-200"
             >
               {reorderable && values.length > 1 && (
                 <button
@@ -95,7 +95,7 @@ export function DvdTagInput({
                   disabled={idx === 0}
                   aria-label={`Déplacer ${val} à gauche`}
                   onClick={() => moveValue(idx, -1)}
-                  className="rounded-full p-0.5 text-amber-300/80 hover:text-white disabled:opacity-25"
+                  className="rounded-full p-0.5 text-amber-700 dark:text-amber-300/80 hover:text-[var(--text-primary)] disabled:opacity-25"
                 >
                   <ArrowLeft className="h-3 w-3" />
                 </button>
@@ -107,7 +107,7 @@ export function DvdTagInput({
                   disabled={idx === values.length - 1}
                   aria-label={`Déplacer ${val} à droite`}
                   onClick={() => moveValue(idx, 1)}
-                  className="rounded-full p-0.5 text-amber-300/80 hover:text-white disabled:opacity-25"
+                  className="rounded-full p-0.5 text-amber-700 dark:text-amber-300/80 hover:text-[var(--text-primary)] disabled:opacity-25"
                 >
                   <ArrowRight className="h-3 w-3" />
                 </button>
@@ -116,7 +116,7 @@ export function DvdTagInput({
                 type="button"
                 aria-label={`Retirer ${val}`}
                 onClick={() => removeValue(val)}
-                className="text-amber-300/80 hover:text-white"
+                className="text-amber-700 dark:text-amber-300/80 hover:text-[var(--text-primary)]"
               >
                 <X className="h-3 w-3" />
               </button>
@@ -139,21 +139,21 @@ export function DvdTagInput({
             }
           }}
           placeholder={placeholder}
-          className="min-w-0 flex-1 rounded-2xl border border-[#27272a] bg-zinc-950 px-3 py-2 text-[16px] text-white placeholder:text-zinc-500 focus:border-[#f59e0b] focus:outline-none"
+          className="min-w-0 flex-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#f59e0b] focus:outline-none"
         />
         <button
           type="button"
           onClick={() => addValue(draft)}
           disabled={!draft.trim()}
           aria-label={`Ajouter à ${label}`}
-          className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-2xl border border-[#f59e0b]/40 bg-[#f59e0b]/15 text-[#f59e0b] disabled:opacity-40"
+          className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-2xl border border-[#f59e0b]/40 bg-[#f59e0b]/15 text-amber-700 dark:text-[#f59e0b] disabled:opacity-40"
         >
           <Plus className="h-4 w-4" />
         </button>
       </div>
 
       {focused && filteredSuggestions.length > 0 && (
-        <div className="flex flex-wrap gap-1.5 rounded-2xl border border-[#27272a] bg-zinc-950/90 p-2">
+        <div className="flex flex-wrap gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 p-2">
           {filteredSuggestions.map((s) => (
             <button
               key={s}
@@ -162,7 +162,7 @@ export function DvdTagInput({
                 e.preventDefault();
                 addValue(s);
               }}
-              className="rounded-full border border-[#27272a] bg-[#121216] px-2.5 py-1 text-[11px] font-medium text-zinc-300 hover:border-[#f59e0b]/50 hover:text-white"
+              className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1 text-[11px] font-medium text-zinc-700 dark:text-zinc-300 hover:border-[#f59e0b]/50 hover:text-[var(--text-primary)]"
             >
               + {s}
             </button>

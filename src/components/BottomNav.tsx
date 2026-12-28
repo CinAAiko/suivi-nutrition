@@ -35,7 +35,7 @@ export function BottomNav({
 }: BottomNavProps) {
   return (
     <nav className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-2.5 pb-[calc(env(safe-area-inset-bottom)+1rem)]">
-      <div className="pointer-events-auto mx-auto flex max-w-md items-center justify-between gap-0.5 rounded-3xl border border-[#27272a] bg-[#121216]/85 p-1 shadow-2xl shadow-black/60 backdrop-blur-md">
+      <div className="pointer-events-auto mx-auto flex max-w-md items-center justify-between gap-0.5 rounded-3xl border border-[var(--border-subtle)] bg-white/85 p-1 shadow-lg shadow-black/10 backdrop-blur-md dark:bg-[#121216]/85 dark:shadow-2xl dark:shadow-black/60">
         {activeModule === 'nutrition' ? (
           <>
             {[

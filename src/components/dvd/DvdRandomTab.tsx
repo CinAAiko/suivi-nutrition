@@ -14,6 +14,7 @@ import {
   Search,
   Sparkles,
   Trash2,
+  Tv,
   X,
 } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -180,7 +181,7 @@ export function DvdRandomTab({
   return (
     <div className="mx-auto max-w-3xl space-y-4">
       {/* Sélecteur de mode */}
-      <div className="grid grid-cols-2 gap-1.5 rounded-3xl border border-[#27272a] bg-[#121216] p-1.5">
+      <div className="grid grid-cols-2 gap-1.5 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-1.5">
         <button
           type="button"
           onClick={() => {
@@ -190,7 +191,7 @@ export function DvdRandomTab({
           className={`inline-flex items-center justify-center gap-1.5 rounded-2xl py-2.5 text-xs font-semibold transition ${
             mode === 'family'
               ? 'bg-[#f59e0b] text-black'
-              : 'text-zinc-400 hover:text-white'
+              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           }`}
         >
           <ListChecks className="h-3.5 w-3.5" />
@@ -205,7 +206,7 @@ export function DvdRandomTab({
           className={`inline-flex items-center justify-center gap-1.5 rounded-2xl py-2.5 text-xs font-semibold transition ${
             mode === 'criteria'
               ? 'bg-[#f59e0b] text-black'
-              : 'text-zinc-400 hover:text-white'
+              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           }`}
         >
           <Sparkles className="h-3.5 w-3.5" />
@@ -214,10 +215,10 @@ export function DvdRandomTab({
       </div>
 
       {mode === 'criteria' ? (
-        <section className="space-y-4 rounded-3xl border border-[#27272a] bg-[#121216] p-4">
+        <section className="space-y-4 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-4">
           {/* Type */}
           <div>
-            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
               Type d&apos;œuvre
             </p>
             <div className="grid grid-cols-3 gap-1.5">
@@ -234,8 +235,8 @@ export function DvdRandomTab({
                   }
                   className={`rounded-2xl border py-2 text-xs font-semibold transition ${
                     criteria.mediaType === opt.id
-                      ? 'border-[#f59e0b]/60 bg-[#f59e0b]/20 text-amber-200'
-                      : 'border-[#27272a] bg-zinc-950 text-zinc-400'
+                      ? 'border-[#f59e0b]/60 bg-[#f59e0b]/20 text-amber-800 dark:text-amber-200'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
                   }`}
                 >
                   {opt.label}
@@ -247,7 +248,7 @@ export function DvdRandomTab({
           {/* Genres */}
           {suggestions.genres.length > 0 && (
             <div>
-              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                 Genre(s)
               </p>
               <div className="flex flex-wrap gap-1.5">
@@ -266,7 +267,7 @@ export function DvdRandomTab({
                       className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
                         active
                           ? 'border-[#f59e0b]/60 bg-[#f59e0b] text-black'
-                          : 'border-[#27272a] bg-zinc-950 text-zinc-300'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-zinc-700 dark:text-zinc-300'
                       }`}
                     >
                       {g}
@@ -280,7 +281,7 @@ export function DvdRandomTab({
           {/* Langues */}
           {suggestions.languages.length > 0 && (
             <div>
-              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                 Langue(s)
               </p>
               <div className="flex flex-wrap gap-1.5">
@@ -299,7 +300,7 @@ export function DvdRandomTab({
                       className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
                         active
                           ? 'border-[#f59e0b]/60 bg-[#f59e0b] text-black'
-                          : 'border-[#27272a] bg-zinc-950 text-zinc-300'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-zinc-700 dark:text-zinc-300'
                       }`}
                     >
                       {lang}
@@ -313,7 +314,7 @@ export function DvdRandomTab({
           {/* Format & Durée max */}
           <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+              <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                 Format
               </label>
               <select
@@ -324,7 +325,7 @@ export function DvdRandomTab({
                     format: e.target.value as '' | DvdFormat,
                   })
                 }
-                className="w-full rounded-2xl border border-[#27272a] bg-zinc-950 px-3 py-2 text-[16px] text-white focus:border-[#f59e0b] focus:outline-none"
+                className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-[16px] text-[var(--text-primary)] focus:border-[#f59e0b] focus:outline-none"
               >
                 <option value="">Tous</option>
                 {DVD_FORMATS.map((f) => (
@@ -335,7 +336,7 @@ export function DvdRandomTab({
               </select>
             </div>
             <div>
-              <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+              <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                 Durée max (min)
               </label>
               <input
@@ -353,14 +354,14 @@ export function DvdRandomTab({
                   });
                 }}
                 placeholder="ex. 120"
-                className="w-full rounded-2xl border border-[#27272a] bg-zinc-950 px-3 py-2 text-[16px] text-white placeholder:text-zinc-500 focus:border-[#f59e0b] focus:outline-none"
+                className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#f59e0b] focus:outline-none"
               />
             </div>
           </div>
 
           {/* Inclure Streaming */}
-          <label className="flex cursor-pointer items-center justify-between rounded-2xl border border-[#27272a] bg-zinc-950 px-3.5 py-2.5">
-            <span className="text-xs font-medium text-zinc-200">
+          <label className="flex cursor-pointer items-center justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2.5">
+            <span className="text-xs font-medium text-zinc-800 dark:text-zinc-200">
               Inclure les œuvres en Streaming uniquement
             </span>
             <input
@@ -375,7 +376,7 @@ export function DvdRandomTab({
 
           {/* Non vu par (multi-sélection) */}
           <div>
-            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
               Non vu par
             </p>
             <div className="flex flex-wrap gap-1.5">
@@ -396,8 +397,8 @@ export function DvdRandomTab({
                     }
                     className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
                       active
-                        ? 'border-[#f59e0b]/60 bg-[#f59e0b]/20 text-white'
-                        : 'border-[#27272a] bg-zinc-950 text-zinc-400'
+                        ? 'border-[#f59e0b]/60 bg-[#f59e0b]/20 text-[var(--text-primary)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
                     }`}
                   >
                     <span
@@ -413,8 +414,8 @@ export function DvdRandomTab({
 
           {/* Compteur & bouton Tirer au sort */}
           <div className="space-y-2 pt-1">
-            <p className="text-center text-xs text-zinc-400">
-              <strong className="text-[#f59e0b]">
+            <p className="text-center text-xs text-[var(--text-secondary)]">
+              <strong className="text-amber-700 dark:text-[#f59e0b]">
                 {eligibleByCriteria.length}
               </strong>{' '}
               œuvre{eligibleByCriteria.length > 1 ? 's' : ''} éligible
@@ -433,20 +434,20 @@ export function DvdRandomTab({
         </section>
       ) : (
         /* Mode Sélection famille collaboratif */
-        <section className="space-y-4 rounded-3xl border border-[#27272a] bg-[#121216] p-4">
+        <section className="space-y-4 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-4">
           {/* Compteurs par membre */}
-          <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#27272a] bg-zinc-950/70 px-3 py-2.5">
+          <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5">
             {poolSummary.memberCounts.map(({ member, count }) => (
               <span
                 key={member.id}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#27272a] bg-[#121216] px-2.5 py-1 text-[11px] font-medium text-zinc-200"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1 text-[11px] font-medium text-zinc-800 dark:text-zinc-200"
               >
                 <span
                   className="h-2.5 w-2.5 rounded-full"
                   style={{ backgroundColor: member.color }}
                 />
                 <span>{member.name}</span>
-                <strong className="text-[#f59e0b]">{count}</strong>
+                <strong className="text-amber-700 dark:text-[#f59e0b]">{count}</strong>
               </span>
             ))}
           </div>
@@ -455,21 +456,21 @@ export function DvdRandomTab({
           {activeMember && (
             <div className="space-y-2">
               <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
                 <input
                   type="search"
                   inputMode="search"
                   value={poolQuery}
                   onChange={(e) => setPoolQuery(e.target.value)}
                   placeholder={`Ajouter un titre pour ${activeMember.name}…`}
-                  className="w-full rounded-2xl border border-[#27272a] bg-zinc-950 py-2.5 pl-9 pr-9 text-[16px] text-white placeholder:text-zinc-500 focus:border-[#f59e0b] focus:outline-none"
+                  className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-2.5 pl-9 pr-9 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#f59e0b] focus:outline-none"
                 />
                 {poolQuery && (
                   <button
                     type="button"
                     aria-label="Effacer la recherche"
                     onClick={() => setPoolQuery('')}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-zinc-400 hover:text-white"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -477,7 +478,7 @@ export function DvdRandomTab({
               </div>
 
               {poolSearchResults.length > 0 && (
-                <div className="space-y-1.5 rounded-2xl border border-[#27272a] bg-zinc-950/60 p-2">
+                <div className="space-y-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
                   {poolSearchResults.map((it) => (
                     <button
                       key={it.id}
@@ -492,17 +493,17 @@ export function DvdRandomTab({
                           setBusy(false);
                         }
                       }}
-                      className="flex w-full items-center justify-between gap-2 rounded-xl border border-[#27272a] bg-[#121216] px-3 py-2 text-left text-xs text-zinc-200 hover:border-[#f59e0b]/50"
+                      className="flex w-full items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-2 text-left text-xs text-zinc-800 dark:text-zinc-200 hover:border-[#f59e0b]/50"
                     >
                       <span className="truncate font-medium">
                         {it.title_fr}
                         {it.year ? (
-                          <span className="ml-1.5 text-zinc-500">
+                          <span className="ml-1.5 text-[var(--text-muted)]">
                             ({it.year})
                           </span>
                         ) : null}
                       </span>
-                      <Plus className="h-4 w-4 shrink-0 text-[#f59e0b]" />
+                      <Plus className="h-4 w-4 shrink-0 text-amber-700 dark:text-[#f59e0b]" />
                     </button>
                   ))}
                 </div>
@@ -512,14 +513,14 @@ export function DvdRandomTab({
 
           {/* Option Tirage équitable vs Bonus doublon */}
           <div className="space-y-1.5">
-            <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#27272a] bg-zinc-950 p-1">
+            <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1">
               <button
                 type="button"
                 onClick={() => setDrawMode('fair')}
                 className={`rounded-xl py-2 text-xs font-semibold transition ${
                   drawMode === 'fair'
-                    ? 'bg-[#f59e0b]/25 text-amber-200'
-                    : 'text-zinc-400 hover:text-zinc-200'
+                    ? 'bg-[#f59e0b]/25 text-amber-800 dark:text-amber-200'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 Tirage équitable
@@ -529,14 +530,14 @@ export function DvdRandomTab({
                 onClick={() => setDrawMode('weighted')}
                 className={`rounded-xl py-2 text-xs font-semibold transition ${
                   drawMode === 'weighted'
-                    ? 'bg-[#f59e0b]/25 text-amber-200'
-                    : 'text-zinc-400 hover:text-zinc-200'
+                    ? 'bg-[#f59e0b]/25 text-amber-800 dark:text-amber-200'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 Bonus doublon
               </button>
             </div>
-            <p className="px-1 text-[10px] text-zinc-500">
+            <p className="px-1 text-[10px] text-[var(--text-muted)]">
               {drawMode === 'fair'
                 ? 'Chaque œuvre unique a exactement la même probabilité.'
                 : 'Une œuvre ajoutée par plusieurs membres obtient un poids proportionnel.'}
@@ -545,11 +546,11 @@ export function DvdRandomTab({
 
           {/* Liste partagée du pool */}
           {poolSummary.entries.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[#27272a] bg-zinc-950/50 px-4 py-8 text-center">
-              <p className="text-xs font-semibold text-zinc-300">
+            <div className="rounded-2xl border border-dashed border-[var(--border-subtle)] bg-zinc-100/80 dark:bg-zinc-950/50 px-4 py-8 text-center">
+              <p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
                 La sélection famille est vide
               </p>
-              <p className="mt-1 text-[11px] text-zinc-500">
+              <p className="mt-1 text-[11px] text-[var(--text-muted)]">
                 Ajoutez des films ou séries depuis la barre de recherche
                 ci-dessus, une carte dans Collection ou une fiche détail.
               </p>
@@ -563,11 +564,11 @@ export function DvdRandomTab({
                 return (
                   <div
                     key={item.id}
-                    className="flex items-center gap-3 rounded-2xl border border-[#27272a] bg-zinc-950/70 p-2.5"
+                    className="flex items-center gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5"
                   >
                     <Link
                       href={`/dvd/${encodeURIComponent(item.id)}`}
-                      className="w-11 shrink-0 overflow-hidden rounded-xl border border-[#27272a]"
+                      className="w-11 shrink-0 overflow-hidden rounded-xl border border-[var(--border-subtle)]"
                     >
                       <DvdPoster
                         posterUrl={item.poster_url}
@@ -583,16 +584,16 @@ export function DvdRandomTab({
                         href={`/dvd/${encodeURIComponent(item.id)}`}
                         className="flex max-w-full items-center gap-1.5 text-left"
                       >
-                        <span className="truncate text-xs font-bold text-white hover:text-amber-200">
+                        <span className="truncate text-xs font-bold text-[var(--text-primary)] hover:text-amber-800 dark:text-amber-200">
                           {item.title_fr}
                         </span>
                         {drawMode === 'weighted' && weight > 1 && (
-                          <span className="shrink-0 rounded-full bg-[#f59e0b]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#f59e0b]">
+                          <span className="shrink-0 rounded-full bg-[#f59e0b]/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-[#f59e0b]">
                             ×{weight}
                           </span>
                         )}
                       </Link>
-                      <p className="text-[10px] text-zinc-500">
+                      <p className="text-[10px] text-[var(--text-muted)]">
                         {[
                           item.media_type === 'series' ? 'Série' : 'Film',
                           item.year,
@@ -608,7 +609,7 @@ export function DvdRandomTab({
                           return (
                             <span
                               key={mId}
-                              className="inline-flex items-center gap-1 rounded-full border border-[#27272a] bg-[#121216] px-2 py-0.5 text-[10px] font-medium text-zinc-200"
+                              className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-0.5 text-[10px] font-medium text-zinc-800 dark:text-zinc-200"
                             >
                               <span
                                 className="h-2 w-2 rounded-full"
@@ -636,8 +637,8 @@ export function DvdRandomTab({
                         }}
                         className={`shrink-0 rounded-xl border px-2.5 py-1.5 text-[10px] font-bold transition ${
                           isMine
-                            ? 'border-red-500/35 bg-red-500/10 text-red-300 hover:bg-red-500/20'
-                            : 'border-[#f59e0b]/45 bg-[#f59e0b]/15 text-amber-200 hover:bg-[#f59e0b]/25'
+                            ? 'border-red-500/35 bg-red-500/10 text-red-700 dark:text-red-300 hover:bg-red-500/20'
+                            : 'border-[#f59e0b]/45 bg-[#f59e0b]/15 text-amber-800 dark:text-amber-200 hover:bg-[#f59e0b]/25'
                         }`}
                       >
                         {isMine ? 'Retirer' : '+ Moi'}
@@ -674,7 +675,7 @@ export function DvdRandomTab({
                     setBusy(false);
                   }
                 }}
-                className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#27272a] bg-zinc-900 py-2 text-xs font-semibold text-zinc-300 disabled:opacity-40"
+                className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 py-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300 disabled:opacity-40"
               >
                 <X className="h-3.5 w-3.5" />
                 Vider ma sélection
@@ -683,7 +684,7 @@ export function DvdRandomTab({
                 type="button"
                 disabled={poolSummary.entries.length === 0 || busy}
                 onClick={() => setConfirmClearAll(true)}
-                className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-red-500/35 bg-red-500/10 py-2 text-xs font-semibold text-red-300 disabled:opacity-40"
+                className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-red-500/35 bg-red-500/10 py-2 text-xs font-semibold text-red-700 dark:text-red-300 disabled:opacity-40"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 Tout vider
@@ -694,15 +695,37 @@ export function DvdRandomTab({
       )}
 
       {/* Résultat du tirage */}
-      {pickedItem && (
-        <section className="rounded-3xl border border-[#f59e0b]/60 bg-gradient-to-br from-[#1b1710] to-[#121216] p-4 shadow-xl shadow-black/40">
-          <div className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#f59e0b]">
-            <Sparkles className="h-4 w-4" />
-            Ce soir, on regarde…
-          </div>
+      {pickedItem && (() => {
+        const isPickedStreaming =
+          pickedItem.ownership_type === 'streaming_only';
+        return (
+          <section
+            className={`rounded-3xl border p-4 shadow-xl shadow-black/40 ${
+              isPickedStreaming
+                ? 'border-cyan-500/60 bg-gradient-to-br from-[#0e1b20] to-[#121216]'
+                : 'border-[#f59e0b]/60 bg-gradient-to-br from-[#1b1710] to-[#121216]'
+            }`}
+          >
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-[#f59e0b]">
+                <Sparkles className="h-4 w-4" />
+                Ce soir, on regarde…
+              </div>
+              {isPickedStreaming && (
+                <span className="inline-flex max-w-[200px] items-center gap-1 truncate rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2 py-0.5 text-[10px] font-semibold text-cyan-700 dark:text-cyan-300">
+                  <Tv className="h-3 w-3 shrink-0" />
+                  <span className="truncate">
+                    Streaming
+                    {pickedItem.source_note
+                      ? ` · ${pickedItem.source_note}`
+                      : ''}
+                  </span>
+                </span>
+              )}
+            </div>
 
           <div className="flex gap-3.5">
-            <div className="w-24 shrink-0 overflow-hidden rounded-2xl border border-[#27272a]">
+            <div className="w-24 shrink-0 overflow-hidden rounded-2xl border border-[var(--border-subtle)]">
               <DvdPoster
                 posterUrl={pickedItem.poster_url}
                 title={pickedItem.title_fr}
@@ -714,10 +737,10 @@ export function DvdRandomTab({
 
             <div className="flex min-w-0 flex-1 flex-col justify-between">
               <div>
-                <h3 className="text-base font-bold leading-tight text-white">
+                <h3 className="text-base font-bold leading-tight text-[var(--text-primary)]">
                   {pickedItem.title_fr}
                 </h3>
-                <p className="mt-1 text-xs text-zinc-400">
+                <p className="mt-1 text-xs text-[var(--text-secondary)]">
                   {[
                     pickedItem.media_type === 'series' ? 'Série' : 'Film',
                     pickedItem.year,
@@ -728,7 +751,7 @@ export function DvdRandomTab({
                     .join(' · ')}
                 </p>
                 {pickedItem.genres.length > 0 && (
-                  <p className="mt-1 text-[11px] text-zinc-400">
+                  <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
                     {pickedItem.genres.slice(0, 3).join(', ')}
                   </p>
                 )}
@@ -737,7 +760,7 @@ export function DvdRandomTab({
                     {pickedPoolMembers.map((m) => (
                       <span
                         key={m.id}
-                        className="inline-flex items-center gap-1 rounded-full border border-[#f59e0b]/35 bg-black/40 px-2 py-0.5 text-[10px] font-medium text-amber-200"
+                        className="inline-flex items-center gap-1 rounded-full border border-[#f59e0b]/35 bg-white/80 px-2 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-black/40 dark:text-amber-200"
                       >
                         <span
                           className="h-2 w-2 rounded-full"
@@ -750,21 +773,31 @@ export function DvdRandomTab({
                 )}
               </div>
 
-              <div className="mt-2.5 flex items-start gap-1.5 rounded-xl border border-[#27272a] bg-black/35 px-2.5 py-2 text-[11px]">
-                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#f59e0b]" />
-                {pickedItem.ownership_type === 'streaming_only' ? (
-                  <span className="text-sky-300">
+              <div
+                className={`mt-2.5 flex items-start gap-1.5 rounded-xl border px-2.5 py-2 text-[11px] ${
+                  isPickedStreaming
+                    ? 'border-cyan-600/35 bg-cyan-500/10 dark:border-cyan-500/40'
+                    : 'border-[var(--border-subtle)] bg-white/70 dark:bg-black/35'
+                }`}
+              >
+                {isPickedStreaming ? (
+                  <Tv className="mt-0.5 h-3.5 w-3.5 shrink-0 text-cyan-700 dark:text-cyan-400" />
+                ) : (
+                  <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700 dark:text-[#f59e0b]" />
+                )}
+                {isPickedStreaming ? (
+                  <span className="text-cyan-800 dark:text-cyan-200">
                     Streaming
                     {pickedItem.source_note ? ` · ${pickedItem.source_note}` : ''}
                   </span>
                 ) : pickedItem.presence_status === 'loaned' ? (
-                  <span className="text-amber-300">
+                  <span className="text-amber-700 dark:text-amber-300">
                     Prêté à {pickedItem.loaned_to || 'non précisé'}
                   </span>
                 ) : pickedItem.presence_status === 'missing' ? (
-                  <span className="text-red-300">Introuvable</span>
+                  <span className="text-red-700 dark:text-red-300">Introuvable</span>
                 ) : (
-                  <span className="text-zinc-200">
+                  <span className="text-zinc-800 dark:text-zinc-200">
                     {formatLocationLabel(
                       pickedItem.location_id,
                       pickedItem.shelf_level,
@@ -781,7 +814,7 @@ export function DvdRandomTab({
             <button
               type="button"
               onClick={handleReroll}
-              className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#27272a] bg-zinc-900 py-2.5 text-xs font-semibold text-zinc-200 hover:border-zinc-600"
+              className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 py-2.5 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:border-[var(--border-strong)]"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               Relancer
@@ -808,7 +841,7 @@ export function DvdRandomTab({
                     setBusy(false);
                   }
                 }}
-                className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#10b981]/45 bg-[#10b981]/15 py-2 text-xs font-semibold text-[#6ee7b7] disabled:opacity-40"
+                className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#10b981]/45 bg-[#10b981]/15 py-2 text-xs font-semibold text-emerald-700 dark:text-[#6ee7b7] disabled:opacity-40"
               >
                 <Check className="h-3.5 w-3.5" />
                 Vu ({activeMember.name})
@@ -816,7 +849,7 @@ export function DvdRandomTab({
               <button
                 type="button"
                 onClick={() => onOpenLogWatchModal(pickedItem)}
-                className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#f59e0b]/45 bg-[#f59e0b]/15 py-2 text-xs font-semibold text-amber-200"
+                className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#f59e0b]/45 bg-[#f59e0b]/15 py-2 text-xs font-semibold text-amber-800 dark:text-amber-200"
               >
                 <Eye className="h-3.5 w-3.5" />
                 Noter / séance
@@ -824,7 +857,8 @@ export function DvdRandomTab({
             </div>
           )}
         </section>
-      )}
+        );
+      })()}
 
       <ConfirmDialog
         open={confirmClearAll}

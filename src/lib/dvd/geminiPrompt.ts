@@ -19,9 +19,11 @@ export interface ParsedGeminiDvdItem {
   synopsis: string | null;
   seasons: DvdSeasonInput[];
   is_exact: boolean;
+  note?: string | null;
 }
 
-export const DVD_GEMINI_PROMPT = `Tu es un assistant cinéphile rigoureux spécialisé dans les catalogues de DVD, Blu-ray et séries TV.
+export const DVD_GEMINI_PROMPT = `Tu es un assistant spécialisé dans l'inventaire de DVD, Blu-ray et séries TV.
+Les métadonnées complètes (affiche, réalisateur, acteurs, genres, durée, synopsis, saisons) seront récupérées automatiquement via TMDB.
 Analyse la liste ou la photo que je te donne et retourne UNIQUEMENT un objet JSON valide (aucun texte avant ou après, pas de commentaire, pas de bloc markdown) respectant STRICTEMENT cette structure :
 
 {
@@ -31,15 +33,8 @@ Analyse la liste ou la photo que je te donne et retourne UNIQUEMENT un objet JSO
       "title_fr": "Titre français exact",
       "title_original": "Titre original",
       "year": 2010,
-      "director": "Réalisateur (ou créateur pour une série)",
-      "cast_members": ["Acteur 1", "Acteur 2", "Acteur 3", "Acteur 4", "Acteur 5"],
-      "genres": ["Science-fiction", "Action"],
-      "duration_min": 148,
       "format": "DVD",
-      "languages": ["Français", "Anglais"],
-      "synopsis": "Synopsis concis en français (2 à 3 phrases maximum).",
-      "seasons": [],
-      "is_exact": true
+      "note": null
     }
   ]
 }
@@ -49,15 +44,8 @@ Règles strictes :
 - title_fr : titre français officiel (obligatoire).
 - title_original : titre original ou null si identique/inconnu.
 - year : année de sortie (entier, ou null si inconnue). Pour une série, année de début.
-- director : réalisateur principal pour un film, créateur/showrunner pour une série (ou null).
-- cast_members : tableau des principaux acteurs (jusqu'à 8 noms), STRICTEMENT trié par ordre d'importance / tête d'affiche (les acteurs principaux et les plus connus en premier, dans l'ordre du générique principal — JAMAIS par ordre alphabétique).
-- genres : tableau de genres en français (ex. "Drame", "Comédie", "Thriller", "Science-fiction", "Animation", "Action", "Aventure", "Fantastique", "Policier", "Documentaire").
-- duration_min : durée en minutes du film (ou durée moyenne d'un épisode pour une série), entier > 0 ou null.
 - format : STRICTEMENT l'une de ces valeurs : "DVD", "Blu-ray", "4K", "Coffret", "Numérique" (mets "DVD" si non précisé).
-- languages : tableau des langues audio probables ou visibles (ex. ["Français", "Anglais"]).
-- synopsis : résumé en français sans spoiler.
-- seasons : [] pour un film ; pour une série, tableau d'objets { "season_number": 1, "episode_count": 10, "year": 2011 }.
-- is_exact : true si tu es certain des informations, false si tu estimes certains détails (ex. format ou nombre d'épisodes).
+- note : courte note physique ou d'édition visible (ex. "Édition collector", "Coffret saison 1 à 3", "Steelbook") ou null.
 - INTERDICTION ABSOLUE : n'ajoute JAMAIS de champ poster_url ni aucune URL d'image.
 
 Titres ou description à analyser : `;
@@ -234,6 +222,7 @@ export function parseDvdGeminiJson(
       synopsis: toOptionalString(obj.synopsis),
       seasons: normalizeSeasons(obj.seasons, mediaType),
       is_exact: typeof obj.is_exact === 'boolean' ? obj.is_exact : false,
+      note: toOptionalString(obj.note),
     });
   }
 

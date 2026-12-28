@@ -9,21 +9,21 @@ import {
   Bookmark,
   CalendarPlus,
   Check,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
-  Cloud,
   Dices,
   Edit3,
   Eye,
   Film,
+  Layers,
   ListPlus,
   MapPin,
   Pencil,
   RefreshCw,
   Star,
   Trash2,
+  Tv,
 } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ToastBanner, type ToastState } from '@/components/ToastBanner';
@@ -43,11 +43,13 @@ import {
   toggleRandomPoolItem,
   unmarkSeasonWatched,
   updateDvdItem,
-  updateDvdItemPresence,
+  updateDvdItemOwnership,
+  updateDvdSeasonOwners,
   updateDvdSeasonPresence,
   updateDvdWatchReview,
 } from '@/lib/dvd/dataStore';
 import {
+  areOwnerListsEqual,
   buildWatchHistoryEntries,
   extractCatalogSuggestions,
   formatDuration,
@@ -63,6 +65,8 @@ import {
   getSeasonMemberProgress,
   getSeasonReviewWatches,
   getTodayWatchSession,
+  hasPhysicalDataToResetOnStreamingSwitch,
+  toggleOwnerMemberId,
 } from '@/lib/dvd/domain';
 import {
   DVD_PRESENCE_LABELS,
@@ -72,6 +76,7 @@ import {
   type DvdLocation,
   type DvdLogWatchPayload,
   type DvdMember,
+  type DvdOwnershipType,
   type DvdPermListWithDetails,
   type DvdPresenceStatus,
   type DvdRandomPoolEntry,
@@ -87,6 +92,16 @@ import { DvdInlineWatchLogger } from './DvdInlineWatchLogger';
 import { DvdLocationSelect } from './DvdLocationSelect';
 import { DvdPoster } from './DvdPoster';
 import { DvdStarRating } from './DvdStarRating';
+import { DvdVisualLocationPicker } from './DvdVisualLocationPicker';
+
+const STREAMING_QUICK_SOURCES = [
+  'Netflix',
+  'Disney+',
+  'Prime Video',
+  'Apple TV+',
+  'Canal+',
+  'Arte',
+] as const;
 
 interface DvdDetailPageClientProps {
   itemId: string;
@@ -118,13 +133,19 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
   );
   const [busy, setBusy] = useState(false);
 
-  // Presence inline editor
-  const [editingPresence, setEditingPresence] = useState(false);
-  const [presLocId, setPresLocId] = useState('');
-  const [presLevel, setPresLevel] = useState('');
-  const [presStatus, setPresStatus] = useState<DvdPresenceStatus>('on_shelf');
-  const [presLoanedTo, setPresLoanedTo] = useState('');
-  const [presLoanedAt, setPresLoanedAt] = useState('');
+  // Localisation inline editor (draft state — no auto-save)
+  const [editingLocation, setEditingLocation] = useState(false);
+  const [locDraftOwnership, setLocDraftOwnership] =
+    useState<DvdOwnershipType>('physical');
+  const [locDraftLocationId, setLocDraftLocationId] = useState<string | null>(
+    null,
+  );
+  const [locDraftShelfLevel, setLocDraftShelfLevel] = useState<number | null>(
+    null,
+  );
+  const [locDraftSourceNote, setLocDraftSourceNote] = useState('');
+  const [confirmSwitchToStreaming, setConfirmSwitchToStreaming] =
+    useState(false);
 
   // Inline watch loggers (movies, seasons, episodes)
   const [movieLoggerMode, setMovieLoggerMode] = useState<
@@ -379,36 +400,86 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
     [item, activeMember, refreshSnapshot, notify],
   );
 
-  const openPresenceEditor = () => {
+  const isLocationDraftDirty = useMemo(() => {
+    if (!item || !editingLocation) return false;
+    if (locDraftOwnership !== item.ownership_type) return true;
+    if (locDraftOwnership === 'streaming_only') {
+      return locDraftSourceNote.trim() !== (item.source_note ?? '').trim();
+    }
+    const nextLoc = locDraftLocationId || null;
+    const nextLevel = nextLoc ? locDraftShelfLevel : null;
+    return (
+      nextLoc !== (item.location_id ?? null) ||
+      nextLevel !== (item.shelf_level ?? null)
+    );
+  }, [
+    item,
+    editingLocation,
+    locDraftOwnership,
+    locDraftLocationId,
+    locDraftShelfLevel,
+    locDraftSourceNote,
+  ]);
+
+  const openLocationEditor = () => {
     if (!item) return;
-    setPresLocId(item.location_id ?? '');
-    setPresLevel(item.shelf_level ? String(item.shelf_level) : '');
-    setPresStatus(item.presence_status);
-    setPresLoanedTo(item.loaned_to ?? '');
-    setPresLoanedAt(item.loaned_at ?? getTodayLocalDate());
-    setEditingPresence(true);
+    setLocDraftOwnership(item.ownership_type);
+    setLocDraftLocationId(item.location_id ?? null);
+    setLocDraftShelfLevel(item.shelf_level ?? null);
+    setLocDraftSourceNote(item.source_note ?? '');
+    setEditingLocation(true);
   };
 
-  const handleSavePresence = async () => {
+  const cancelLocationEditor = () => {
+    setEditingLocation(false);
+    setConfirmSwitchToStreaming(false);
+  };
+
+  const performSaveLocation = async () => {
     if (!item) return;
     setBusy(true);
     try {
-      await updateDvdItemPresence(item.id, {
-        location_id: presLocId || null,
-        shelf_level:
-          presLocId && presLevel ? Number.parseInt(presLevel, 10) : null,
-        presence_status: presStatus,
-        loaned_to: presStatus === 'loaned' ? presLoanedTo.trim() || null : null,
-        loaned_at: presStatus === 'loaned' ? presLoanedAt || null : null,
-      });
+      if (locDraftOwnership === 'streaming_only') {
+        const switchingFromPhysical = item.ownership_type === 'physical';
+        await updateDvdItemOwnership(item.id, {
+          ownership_type: 'streaming_only',
+          source_note: locDraftSourceNote.trim() || null,
+          reset_seasons_presence: switchingFromPhysical,
+        });
+        if (switchingFromPhysical) {
+          setEditingSeasonLocId(null);
+        }
+      } else {
+        const wasPhysical = item.ownership_type === 'physical';
+        await updateDvdItemOwnership(item.id, {
+          ownership_type: 'physical',
+          source_note: null,
+          location_id: locDraftLocationId || null,
+          shelf_level: locDraftLocationId ? locDraftShelfLevel : null,
+          preserve_presence: wasPhysical,
+        });
+      }
       await refreshSnapshot();
-      setEditingPresence(false);
-      notify('Présence mise à jour.');
+      setEditingLocation(false);
+      notify('Localisation enregistrée.');
     } catch (err) {
       notify(formatReadableDvdError(err), 'error');
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleRequestSaveLocation = () => {
+    if (!item) return;
+    if (
+      item.ownership_type === 'physical' &&
+      locDraftOwnership === 'streaming_only' &&
+      hasPhysicalDataToResetOnStreamingSwitch(item)
+    ) {
+      setConfirmSwitchToStreaming(true);
+      return;
+    }
+    void performSaveLocation();
   };
 
   const handleSaveWatchEdit = async (
@@ -598,7 +669,7 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
     return (
       <div
         key={`${keyPrefix}${w.id}`}
-        className="rounded-xl border border-[#27272a] bg-zinc-950/70 px-3 py-2.5"
+        className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5"
       >
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
@@ -607,14 +678,14 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                 className="h-2.5 w-2.5 shrink-0 rounded-full"
                 style={{ backgroundColor: member?.color ?? '#f59e0b' }}
               />
-              <strong className="text-white">
+              <strong className="text-[var(--text-primary)]">
                 {member?.name ?? 'Membre'}
               </strong>
-              <span className="text-zinc-500">
+              <span className="text-[var(--text-muted)]">
                 · {formatFrenchDateShort(w.watched_date)}
               </span>
               {entry.isRewatch && (
-                <span className="rounded-full border border-sky-500/35 bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-sky-300">
+                <span className="rounded-full border border-sky-500/35 bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-sky-700 dark:text-sky-300">
                   Re-visionnage
                 </span>
               )}
@@ -623,7 +694,7 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
               )}
             </div>
             {w.comment && (
-              <p className="mt-1.5 text-xs leading-relaxed text-zinc-300">
+              <p className="mt-1.5 text-xs leading-relaxed text-zinc-700 dark:text-zinc-300">
                 {w.comment}
               </p>
             )}
@@ -634,7 +705,7 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
               aria-label="Modifier ce visionnage"
               title="Modifier"
               onClick={() => setEditingWatchState({ watch: w, subtitle })}
-              className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-zinc-900 hover:text-white"
+              className="rounded-lg p-1.5 text-[var(--text-secondary)] transition hover:bg-zinc-200 dark:hover:bg-zinc-100 dark:bg-zinc-900 hover:text-[var(--text-primary)]"
             >
               <Pencil className="h-3.5 w-3.5" />
             </button>
@@ -643,7 +714,7 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
               aria-label="Supprimer ce visionnage"
               title="Supprimer"
               onClick={() => setPendingDeleteWatch(w)}
-              className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-red-500/10 hover:text-red-400"
+              className="rounded-lg p-1.5 text-[var(--text-muted)] transition hover:bg-red-500/10 hover:text-red-600 dark:text-red-400"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
@@ -655,24 +726,24 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#09090b] text-zinc-100">
-        <header className="sticky top-0 z-30 border-b border-[#27272a]/80 bg-[#09090b]/85 backdrop-blur-md safe-pt">
+      <div className="min-h-screen bg-[var(--bg-app)] text-[var(--text-primary)]">
+        <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[#f4f4f5]/85 dark:bg-[#09090b]/85 backdrop-blur-md safe-pt">
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-3.5 py-2.5 md:px-6">
             <button
               type="button"
               onClick={handleBack}
               aria-label="Retour"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#27272a] bg-[#121216] text-zinc-300 hover:border-[#f59e0b]/50 hover:text-white"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-zinc-700 dark:text-zinc-300 hover:border-[#f59e0b]/50 hover:text-[var(--text-primary)]"
             >
               <ArrowLeft className="h-4 w-4" />
             </button>
-            <h1 className="min-w-0 flex-1 truncate text-center text-sm font-bold text-zinc-400">
+            <h1 className="min-w-0 flex-1 truncate text-center text-sm font-bold text-[var(--text-secondary)]">
               Chargement…
             </h1>
             <div className="w-9 shrink-0" />
           </div>
         </header>
-        <div className="flex min-h-[60vh] items-center justify-center px-4 text-xs text-zinc-400">
+        <div className="flex min-h-[60vh] items-center justify-center px-4 text-xs text-[var(--text-secondary)]">
           Chargement de la fiche…
         </div>
       </div>
@@ -681,45 +752,45 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
 
   if (initError) {
     return (
-      <div className="min-h-screen bg-[#09090b] text-zinc-100">
-        <header className="sticky top-0 z-30 border-b border-[#27272a]/80 bg-[#09090b]/85 backdrop-blur-md safe-pt">
+      <div className="min-h-screen bg-[var(--bg-app)] text-[var(--text-primary)]">
+        <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[#f4f4f5]/85 dark:bg-[#09090b]/85 backdrop-blur-md safe-pt">
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-3.5 py-2.5 md:px-6">
             <button
               type="button"
               onClick={handleBack}
               aria-label="Retour"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#27272a] bg-[#121216] text-zinc-300 hover:border-[#f59e0b]/50 hover:text-white"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-zinc-700 dark:text-zinc-300 hover:border-[#f59e0b]/50 hover:text-[var(--text-primary)]"
             >
               <ArrowLeft className="h-4 w-4" />
             </button>
-            <h1 className="min-w-0 flex-1 truncate text-center text-sm font-bold text-white">
+            <h1 className="min-w-0 flex-1 truncate text-center text-sm font-bold text-[var(--text-primary)]">
               DVDthèque
             </h1>
             <div className="w-9 shrink-0" />
           </div>
         </header>
         <div className="flex min-h-[70vh] items-center justify-center px-4 py-10">
-          <div className="w-full max-w-md space-y-4 rounded-3xl border border-red-500/40 bg-[#121216] p-5 shadow-2xl">
+          <div className="w-full max-w-md space-y-4 rounded-3xl border border-red-500/40 bg-[var(--bg-card)] p-5 shadow-2xl">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-red-500/15 text-red-400">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-red-500/15 text-red-600 dark:text-red-400">
                 <AlertTriangle className="h-5 w-5" />
               </div>
               <div>
-                <h2 className="text-sm font-bold text-white">
+                <h2 className="text-sm font-bold text-[var(--text-primary)]">
                   Connexion Supabase impossible
                 </h2>
-                <p className="text-[11px] text-zinc-400">
+                <p className="text-[11px] text-[var(--text-secondary)]">
                   Impossible de charger cette fiche.
                 </p>
               </div>
             </div>
-            <div className="break-words rounded-2xl border border-[#27272a] bg-zinc-950 p-3 font-mono text-[11px] leading-relaxed text-red-300">
+            <div className="break-words rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 font-mono text-[11px] leading-relaxed text-red-700 dark:text-red-300">
               {initError}
             </div>
             <div className="flex gap-2">
               <Link
                 href="/dvd"
-                className="flex flex-1 items-center justify-center rounded-2xl border border-[#27272a] bg-zinc-900 py-2.5 text-xs font-semibold text-zinc-200 hover:border-zinc-600"
+                className="flex flex-1 items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 py-2.5 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:border-[var(--border-strong)]"
               >
                 Retour
               </Link>
@@ -740,33 +811,33 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
 
   if (!item) {
     return (
-      <div className="min-h-screen bg-[#09090b] text-zinc-100">
-        <header className="sticky top-0 z-30 border-b border-[#27272a]/80 bg-[#09090b]/85 backdrop-blur-md safe-pt">
+      <div className="min-h-screen bg-[var(--bg-app)] text-[var(--text-primary)]">
+        <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[#f4f4f5]/85 dark:bg-[#09090b]/85 backdrop-blur-md safe-pt">
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-3.5 py-2.5 md:px-6">
             <button
               type="button"
               onClick={handleBack}
               aria-label="Retour"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#27272a] bg-[#121216] text-zinc-300 hover:border-[#f59e0b]/50 hover:text-white"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-zinc-700 dark:text-zinc-300 hover:border-[#f59e0b]/50 hover:text-[var(--text-primary)]"
             >
               <ArrowLeft className="h-4 w-4" />
             </button>
-            <h1 className="min-w-0 flex-1 truncate text-center text-sm font-bold text-white">
+            <h1 className="min-w-0 flex-1 truncate text-center text-sm font-bold text-[var(--text-primary)]">
               Titre introuvable
             </h1>
             <div className="w-9 shrink-0" />
           </div>
         </header>
         <div className="flex min-h-[70vh] items-center justify-center px-4 py-10">
-          <div className="w-full max-w-md space-y-4 rounded-3xl border border-[#27272a] bg-[#121216] p-6 text-center shadow-2xl">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-[#27272a] bg-zinc-900 text-[#f59e0b]">
+          <div className="w-full max-w-md space-y-4 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-6 text-center shadow-2xl">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 text-amber-700 dark:text-[#f59e0b]">
               <Film className="h-6 w-6" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-white">
+              <h2 className="text-base font-bold text-[var(--text-primary)]">
                 Titre introuvable
               </h2>
-              <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+              <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
                 Ce film ou cette série n&apos;existe plus dans la DVDthèque ou
                 a été supprimé.
               </p>
@@ -796,22 +867,22 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
   );
 
   return (
-    <div className="min-h-screen bg-[#09090b] text-zinc-100">
+    <div className="min-h-screen bg-[var(--bg-app)] text-[var(--text-primary)]">
       <ToastBanner toast={toast} />
 
       {/* Header sticky top-0 */}
-      <header className="sticky top-0 z-30 border-b border-[#27272a]/80 bg-[#09090b]/85 backdrop-blur-md safe-pt">
+      <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[#f4f4f5]/85 dark:bg-[#09090b]/85 backdrop-blur-md safe-pt">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-3.5 py-2.5 md:px-6">
           <button
             type="button"
             onClick={handleBack}
             aria-label="Retour"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#27272a] bg-[#121216] text-zinc-300 transition hover:border-[#f59e0b]/50 hover:text-white active:scale-95"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-zinc-700 dark:text-zinc-300 transition hover:border-[#f59e0b]/50 hover:text-[var(--text-primary)] active:scale-95"
           >
             <ArrowLeft className="h-4 w-4" />
           </button>
 
-          <h1 className="min-w-0 flex-1 truncate text-center text-sm font-bold text-white md:text-base">
+          <h1 className="min-w-0 flex-1 truncate text-center text-sm font-bold text-[var(--text-primary)] md:text-base">
             {item.title_fr}
           </h1>
 
@@ -820,7 +891,7 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
               type="button"
               onClick={() => setIsEditOpen(true)}
               aria-label="Modifier"
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#27272a] bg-[#121216] text-zinc-200 transition hover:border-[#f59e0b]/50 hover:text-white active:scale-95 md:w-auto md:gap-1.5 md:px-3"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-zinc-800 dark:text-zinc-200 transition hover:border-[#f59e0b]/50 hover:text-[var(--text-primary)] active:scale-95 md:w-auto md:gap-1.5 md:px-3"
             >
               <Edit3 className="h-4 w-4" />
               <span className="hidden text-xs font-semibold md:inline">
@@ -831,7 +902,7 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
               type="button"
               onClick={() => setConfirmDelete(true)}
               aria-label="Supprimer"
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-400 transition hover:bg-red-500/20 active:scale-95 md:w-auto md:gap-1.5 md:px-3"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400 transition hover:bg-red-500/20 active:scale-95 md:w-auto md:gap-1.5 md:px-3"
             >
               <Trash2 className="h-4 w-4" />
               <span className="hidden text-xs font-semibold md:inline">
@@ -847,7 +918,7 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
         <div className="grid grid-cols-1 gap-5 md:grid-cols-[280px_1fr] md:items-start md:gap-8">
           {/* Colonne gauche : affiche + bouton tirage (sticky sur desktop) */}
           <div className="flex flex-col items-center space-y-3 md:sticky md:top-20 md:self-start md:items-stretch">
-            <div className="w-48 overflow-hidden rounded-2xl border border-[#27272a] shadow-xl shadow-black/40 sm:w-56 md:w-full">
+            <div className="w-48 overflow-hidden rounded-2xl border border-[var(--border-subtle)] shadow-xl shadow-black/40 sm:w-56 md:w-full">
               <DvdPoster
                 posterUrl={item.poster_url}
                 title={item.title_fr}
@@ -863,7 +934,7 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                 onClick={() => void handleToggleRandomPool()}
                 className={`flex w-full max-w-xs items-center justify-center gap-2 rounded-2xl border py-2.5 text-xs font-bold transition active:scale-[0.98] disabled:opacity-40 md:max-w-none ${
                   inActivePool
-                    ? 'border-[#f59e0b] bg-[#f59e0b]/20 text-amber-200 hover:bg-[#f59e0b]/30'
+                    ? 'border-[#f59e0b] bg-[#f59e0b]/20 text-amber-800 dark:text-amber-200 hover:bg-[#f59e0b]/30'
                     : 'border-[#f59e0b]/60 bg-[#f59e0b] text-black hover:bg-amber-400'
                 }`}
               >
@@ -890,8 +961,8 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                     onClick={() => setListsSelectorOpen((v) => !v)}
                     className={`flex w-full items-center justify-center gap-2 rounded-2xl border py-2.5 text-xs font-semibold transition active:scale-[0.98] ${
                       listsSelectorOpen
-                        ? 'border-zinc-500 bg-zinc-900 text-white'
-                        : 'border-[#27272a] bg-[#121216] text-zinc-300 hover:border-zinc-600 hover:text-white'
+                        ? 'border-zinc-500 bg-zinc-100 dark:bg-zinc-900 text-[var(--text-primary)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-card)] text-zinc-700 dark:text-zinc-300 hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
                     }`}
                   >
                     <ListPlus className="h-4 w-4" />
@@ -901,15 +972,15 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                   </button>
 
                   {listsSelectorOpen && (
-                    <div className="space-y-3 rounded-2xl border border-[#27272a] bg-[#121216] p-3">
+                    <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3">
                       {/* Bloc 1 : Listes temporaires */}
                       <div className="space-y-1.5">
-                        <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                        <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
                           <Clock className="h-3 w-3" />
                           Listes temporaires
                         </p>
                         {tempLists.length === 0 ? (
-                          <p className="text-[11px] italic text-zinc-500">
+                          <p className="text-[11px] italic text-[var(--text-muted)]">
                             Aucune liste temporaire.
                           </p>
                         ) : (
@@ -921,7 +992,7 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                               return (
                                 <label
                                   key={list.id}
-                                  className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-[#27272a] bg-zinc-950/80 px-2.5 py-2 text-xs text-zinc-200 hover:border-[#f59e0b]/40"
+                                  className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 text-xs text-zinc-800 dark:text-zinc-200 hover:border-[#f59e0b]/40"
                                 >
                                   <span className="truncate">{list.name}</span>
                                   <input
@@ -943,16 +1014,16 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                         )}
                       </div>
 
-                      <div className="h-px bg-[#27272a]" />
+                      <div className="h-px bg-zinc-200 dark:bg-[#27272a]" />
 
                       {/* Bloc 2 : Listes permanentes */}
                       <div className="space-y-1.5">
-                        <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-zinc-300">
+                        <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
                           <Bookmark className="h-3 w-3" />
                           Listes permanentes
                         </p>
                         {permLists.length === 0 ? (
-                          <p className="text-[11px] italic text-zinc-500">
+                          <p className="text-[11px] italic text-[var(--text-muted)]">
                             Aucune liste permanente.
                           </p>
                         ) : (
@@ -964,7 +1035,7 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                               return (
                                 <label
                                   key={list.id}
-                                  className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-[#27272a] bg-zinc-950/80 px-2.5 py-2 text-xs text-zinc-200 hover:border-zinc-500"
+                                  className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 text-xs text-zinc-800 dark:text-zinc-200 hover:border-zinc-500"
                                 >
                                   <span className="truncate">{list.name}</span>
                                   <input
@@ -992,15 +1063,15 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
             })()}
 
             {poolMembers.length > 0 && (
-              <div className="w-full max-w-xs rounded-2xl border border-[#27272a] bg-[#121216] p-3 md:max-w-none">
-                <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+              <div className="w-full max-w-xs rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 md:max-w-none">
+                <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                   Proposé pour le tirage
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   {poolMembers.map((m) => (
                     <span
                       key={m.id}
-                      className="inline-flex items-center gap-1 rounded-full border border-[#27272a] bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-200"
+                      className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-medium text-zinc-800 dark:text-zinc-200"
                     >
                       <span
                         className="h-2 w-2 rounded-full"
@@ -1016,54 +1087,52 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
 
           {/* Colonne droite : métadonnées, localisation, visionnages */}
           <div className="min-w-0 space-y-4">
-            {/* Badges type + précision + titre + métadonnées clés */}
+            {/* Badges type + titre + métadonnées clés */}
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-lg bg-[#f59e0b]/15 px-2.5 py-0.5 text-[10px] font-bold uppercase text-[#f59e0b]">
+                <span className="rounded-lg bg-[#f59e0b]/15 px-2.5 py-0.5 text-[10px] font-bold uppercase text-amber-700 dark:text-[#f59e0b]">
                   {item.media_type === 'series' ? 'Série' : 'Film'}
                 </span>
-                <span
-                  className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${
-                    item.is_exact
-                      ? 'border-[#10b981]/40 bg-[#10b981]/15 text-[#6ee7b7]'
-                      : 'border-[#9333ea]/50 bg-[#9333ea]/15 text-purple-300'
-                  }`}
-                >
-                  {item.is_exact ? '✓ Sûr' : 'Estimation'}
-                </span>
+                {item.ownership_type === 'streaming_only' && (
+                  <span className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-0.5 text-[10px] font-bold text-cyan-700 dark:text-cyan-300">
+                    <Tv className="h-3 w-3 shrink-0" />
+                    Streaming
+                    {item.source_note ? ` · ${item.source_note}` : ''}
+                  </span>
+                )}
               </div>
 
               <div>
-                <h2 className="text-xl font-bold leading-snug text-white md:text-2xl">
+                <h2 className="text-xl font-bold leading-snug text-[var(--text-primary)] md:text-2xl">
                   {item.title_fr}
                 </h2>
                 {item.title_original && item.title_original !== item.title_fr && (
-                  <p className="mt-0.5 text-sm italic text-zinc-400">
+                  <p className="mt-0.5 text-sm italic text-[var(--text-secondary)]">
                     {item.title_original}
                   </p>
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-300">
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-700 dark:text-zinc-300">
                 {item.year && (
-                  <span className="rounded-lg bg-zinc-900 px-2.5 py-1">
+                  <span className="rounded-lg bg-zinc-100 dark:bg-zinc-900 px-2.5 py-1">
                     {item.year}
                   </span>
                 )}
                 {formatDuration(item.duration_min) && (
-                  <span className="rounded-lg bg-zinc-900 px-2.5 py-1">
+                  <span className="rounded-lg bg-zinc-100 dark:bg-zinc-900 px-2.5 py-1">
                     {formatDuration(item.duration_min)}
                     {item.media_type === 'series' ? ' / ép.' : ''}
                   </span>
                 )}
-                <span className="rounded-lg border border-[#27272a] bg-zinc-900 px-2.5 py-1 font-semibold text-amber-300">
+                <span className="rounded-lg border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 px-2.5 py-1 font-semibold text-amber-700 dark:text-amber-300">
                   {item.format}
                 </span>
                 {familyRating && (
-                  <span className="inline-flex items-center gap-1 rounded-lg border border-[#f59e0b]/40 bg-[#f59e0b]/15 px-2.5 py-1 font-bold text-amber-200">
-                    <Star className="h-3.5 w-3.5 fill-[#f59e0b] text-[#f59e0b]" />
+                  <span className="inline-flex items-center gap-1 rounded-lg border border-[#f59e0b]/40 bg-[#f59e0b]/15 px-2.5 py-1 font-bold text-amber-800 dark:text-amber-200">
+                    <Star className="h-3.5 w-3.5 fill-[#f59e0b] text-amber-700 dark:text-[#f59e0b]" />
                     {formatFamilyRating(familyRating.average)}
-                    <span className="font-normal text-amber-300/80">
+                    <span className="font-normal text-amber-700 dark:text-amber-300/80">
                       ({familyRating.count})
                     </span>
                   </span>
@@ -1071,25 +1140,57 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
               </div>
 
               {item.languages.length > 0 && (
-                <p className="text-xs text-zinc-400">
+                <p className="text-xs text-[var(--text-secondary)]">
                   Langues :{' '}
-                  <span className="text-zinc-200">
+                  <span className="text-zinc-800 dark:text-zinc-200">
                     {item.languages.join(', ')}
                   </span>
                 </p>
               )}
 
               {item.director && (
-                <p className="text-xs text-zinc-400">
+                <p className="text-xs text-[var(--text-secondary)]">
                   {item.media_type === 'series' ? 'Créateur' : 'Réalisateur'} :{' '}
                   <Link
                     href={`/dvd?search=${encodeURIComponent(item.director)}`}
-                    className="font-semibold text-amber-300 underline decoration-amber-300/40 underline-offset-2 hover:text-amber-200"
+                    className="font-semibold text-amber-700 dark:text-amber-300 underline decoration-amber-300/40 underline-offset-2 hover:text-amber-800 dark:text-amber-200"
                   >
                     {item.director}
                   </Link>
                 </p>
               )}
+
+              {(() => {
+                const owners = item.owner_member_ids
+                  .map((id) => memberMap.get(id))
+                  .filter((m): m is DvdMember => Boolean(m));
+                return (
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+                    <span>
+                      Propriétaire{owners.length > 1 ? 's' : ''} :
+                    </span>
+                    {owners.length > 0 ? (
+                      owners.map((owner) => (
+                        <span
+                          key={owner.id}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-zinc-100 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--text-primary)] dark:bg-zinc-900"
+                        >
+                          <span
+                            className="h-2 w-2 shrink-0 rounded-full"
+                            style={{ backgroundColor: owner.color }}
+                          />
+                          {owner.name}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-zinc-100 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--text-primary)] dark:bg-zinc-900">
+                        <span className="h-2 w-2 shrink-0 rounded-full bg-zinc-400 dark:bg-zinc-500" />
+                        Famille / Commun
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Genres cliquables */}
@@ -1099,7 +1200,7 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                   <Link
                     key={genre}
                     href={`/dvd?genre=${encodeURIComponent(genre)}`}
-                    className="rounded-full border border-[#f59e0b]/35 bg-[#f59e0b]/10 px-2.5 py-1 text-[11px] font-medium text-amber-200 hover:bg-[#f59e0b]/20"
+                    className="rounded-full border border-[#f59e0b]/35 bg-[#f59e0b]/10 px-2.5 py-1 text-[11px] font-medium text-amber-800 dark:text-amber-200 hover:bg-[#f59e0b]/20"
                   >
                     {genre}
                   </Link>
@@ -1109,11 +1210,11 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
 
             {/* Synopsis */}
             {item.synopsis && (
-              <div className="rounded-2xl border border-[#27272a] bg-[#121216] p-3.5">
-                <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5">
+                <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                   Synopsis
                 </p>
-                <p className="text-xs leading-relaxed text-zinc-300 md:text-sm">
+                <p className="text-xs leading-relaxed text-zinc-700 dark:text-zinc-300 md:text-sm">
                   {item.synopsis}
                 </p>
               </div>
@@ -1121,8 +1222,8 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
 
             {/* Acteurs cliquables */}
             {item.cast_members.length > 0 && (
-              <div className="rounded-2xl border border-[#27272a] bg-[#121216] p-3.5">
-                <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5">
+                <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                   Casting (cliquer pour filtrer)
                 </p>
                 <div className="flex flex-wrap gap-1.5">
@@ -1130,7 +1231,7 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                     <Link
                       key={actor}
                       href={`/dvd?search=${encodeURIComponent(actor)}`}
-                      className="rounded-full border border-[#27272a] bg-zinc-950 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-[#f59e0b]/50 hover:text-amber-200"
+                      className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-zinc-800 dark:text-zinc-200 hover:border-[#f59e0b]/50 hover:text-amber-800 dark:text-amber-200"
                     >
                       {actor}
                     </Link>
@@ -1141,163 +1242,211 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
 
             {/* Note perso */}
             {item.note && (
-              <div className="rounded-2xl border border-[#27272a] bg-[#121216] p-3.5">
-                <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5">
+                <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                   Note
                 </p>
-                <p className="text-xs text-zinc-300">{item.note}</p>
+                <p className="text-xs text-zinc-700 dark:text-zinc-300">{item.note}</p>
               </div>
             )}
 
-            {/* Localisation & Présence */}
-            <div className="rounded-2xl border border-[#27272a] bg-[#121216] p-3.5">
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-white">
-                  {item.ownership_type === 'streaming_only' ? (
-                    <>
-                      <Cloud className="h-4 w-4 text-sky-400" />
-                      <span>Hors collection physique</span>
-                    </>
-                  ) : (
-                    <>
-                      <MapPin className="h-4 w-4 text-[#f59e0b]" />
-                      <span>Localisation &amp; Présence</span>
-                    </>
-                  )}
-                </div>
+            {/* Localisation (carte harmonisée avec Synopsis / Casting + édition inline) */}
+            {(() => {
+              const isStreamingView = editingLocation
+                ? locDraftOwnership === 'streaming_only'
+                : item.ownership_type === 'streaming_only';
+              const currentLoc = item.location_id
+                ? (locationMap.get(item.location_id) ?? null)
+                : null;
+              const currentRoom =
+                currentLoc?.room_id ? (roomMap.get(currentLoc.room_id) ?? null) : null;
 
-                {item.ownership_type === 'physical' && !editingPresence && (
-                  <button
-                    type="button"
-                    onClick={openPresenceEditor}
-                    className="text-[11px] font-semibold text-[#f59e0b] hover:underline"
-                  >
-                    Modifier
-                  </button>
-                )}
-              </div>
-
-              {item.ownership_type === 'streaming_only' ? (
-                <div className="inline-flex items-center gap-2 rounded-xl border border-sky-500/35 bg-sky-500/10 px-3 py-2 text-xs text-sky-200">
-                  <span>Vu hors collection physique</span>
-                  {item.source_note && (
-                    <strong className="rounded-md bg-sky-500/20 px-1.5 py-0.5 text-[11px]">
-                      {item.source_note}
-                    </strong>
-                  )}
-                </div>
-              ) : !editingPresence ? (
-                <div className="space-y-1.5">
-                  <p className="text-xs text-zinc-300">
-                    {formatLocationLabel(
-                      item.location_id,
-                      item.shelf_level,
-                      locationMap,
-                      roomMap,
-                    )}
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                        item.presence_status === 'missing'
-                          ? 'bg-red-500/20 text-red-300'
-                          : item.presence_status === 'loaned'
-                            ? 'bg-amber-500/20 text-amber-300'
-                            : 'bg-[#10b981]/15 text-[#6ee7b7]'
-                      }`}
-                    >
-                      {item.presence_status === 'on_shelf' ? (
-                        <CheckCircle2 className="h-3 w-3" />
-                      ) : (
-                        <AlertTriangle className="h-3 w-3" />
-                      )}
-                      {item.presence_status === 'loaned'
-                        ? `Prêté à ${item.loaned_to || 'non précisé'}${
-                            item.loaned_at
-                              ? ` depuis ${formatFrenchDateShort(item.loaned_at)}`
-                              : ''
-                          }`
-                        : DVD_PRESENCE_LABELS[item.presence_status]}
-                    </span>
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-2.5 pt-1">
-                  <DvdLocationSelect
-                    rooms={rooms}
-                    locations={locations}
-                    locationId={presLocId || null}
-                    shelfLevel={
-                      presLevel ? Number.parseInt(presLevel, 10) || null : null
-                    }
-                    onChange={(next) => {
-                      setPresLocId(next.location_id ?? '');
-                      setPresLevel(
-                        next.shelf_level ? String(next.shelf_level) : '',
-                      );
-                    }}
-                    allowInheritLabel="Étagère non définie"
-                  />
-
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {(['on_shelf', 'loaned', 'missing'] as const).map((st) => (
+              return (
+                <section
+                  className={`rounded-2xl border p-4 ${
+                    isStreamingView
+                      ? 'border-cyan-500/30 bg-cyan-500/5'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-card)]'
+                  }`}
+                >
+                  <div className="mb-3 flex items-center justify-between gap-2">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      Localisation
+                    </p>
+                    {!editingLocation && (
                       <button
-                        key={st}
                         type="button"
-                        onClick={() => setPresStatus(st)}
-                        className={`rounded-xl border py-2 text-[11px] font-semibold ${
-                          presStatus === st
-                            ? 'border-[#f59e0b]/60 bg-[#f59e0b]/20 text-amber-200'
-                            : 'border-[#27272a] bg-zinc-950 text-zinc-400'
-                        }`}
+                        onClick={openLocationEditor}
+                        className="inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-[11px] font-semibold text-amber-700 transition hover:bg-amber-500/10 dark:text-amber-400"
                       >
-                        {st === 'on_shelf'
-                          ? 'Étagère'
-                          : st === 'loaned'
-                            ? 'Prêté'
-                            : 'Manquant'}
+                        <Pencil className="h-3 w-3" />
+                        Modifier
                       </button>
-                    ))}
+                    )}
                   </div>
 
-                  {presStatus === 'loaned' && (
-                    <div className="grid grid-cols-2 gap-2">
-                      <input
-                        type="text"
-                        value={presLoanedTo}
-                        onChange={(e) => setPresLoanedTo(e.target.value)}
-                        placeholder="Prêté à qui ?"
-                        className="rounded-xl border border-[#27272a] bg-zinc-950 px-2.5 py-2 text-[16px] text-white placeholder:text-zinc-500"
-                      />
-                      <input
-                        type="date"
-                        value={presLoanedAt}
-                        onChange={(e) => setPresLoanedAt(e.target.value)}
-                        className="rounded-xl border border-[#27272a] bg-zinc-950 px-2.5 py-2 text-[16px] text-white"
-                      />
+                  {!editingLocation ? (
+                    item.ownership_type === 'streaming_only' ? (
+                      <div className="flex items-center gap-3">
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-cyan-500/15 text-cyan-600 dark:text-cyan-400">
+                          <Tv className="h-4 w-4" />
+                        </span>
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
+                          <span className="text-sm font-medium text-[var(--text-primary)]">
+                            Streaming
+                          </span>
+                          {item.source_note && (
+                            <span className="rounded-full border border-cyan-500/30 bg-cyan-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-cyan-700 dark:text-cyan-300">
+                              {item.source_note}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-3">
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                          <MapPin className="h-4 w-4" />
+                        </span>
+                        {currentLoc ? (
+                          <div className="flex min-w-0 flex-col gap-1">
+                            {currentRoom && (
+                              <span className="text-base font-semibold leading-tight text-[var(--text-primary)]">
+                                {currentRoom.name}
+                              </span>
+                            )}
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={
+                                  currentRoom
+                                    ? 'inline-flex items-center gap-1.5 text-sm text-zinc-600 dark:text-zinc-400'
+                                    : 'inline-flex items-center gap-1.5 text-base font-semibold leading-tight text-[var(--text-primary)]'
+                                }
+                              >
+                                <Layers className="h-3.5 w-3.5 shrink-0" />
+                                {currentLoc.name}
+                              </span>
+                              {item.shelf_level && (
+                                <span className="rounded-full border border-amber-500/20 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">
+                                  Étage {item.shelf_level}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-sm text-[var(--text-muted)]">
+                            Emplacement non défini
+                          </span>
+                        )}
+                      </div>
+                    )
+                  ) : (
+                    <div className="space-y-3.5">
+                      <div
+                        role="group"
+                        aria-label="Mode de possession"
+                        className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1"
+                      >
+                        <button
+                          type="button"
+                          aria-pressed={locDraftOwnership === 'physical'}
+                          onClick={() => setLocDraftOwnership('physical')}
+                          className={`rounded-xl py-2 text-xs font-bold transition ${
+                            locDraftOwnership === 'physical'
+                              ? 'bg-[#f59e0b]/25 text-amber-800 dark:text-amber-200'
+                              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          Physique
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={locDraftOwnership === 'streaming_only'}
+                          onClick={() => setLocDraftOwnership('streaming_only')}
+                          className={`rounded-xl py-2 text-xs font-bold transition ${
+                            locDraftOwnership === 'streaming_only'
+                              ? 'bg-cyan-500/20 text-cyan-800 dark:text-cyan-200'
+                              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          Streaming
+                        </button>
+                      </div>
+
+                      {locDraftOwnership === 'physical' ? (
+                        <DvdVisualLocationPicker
+                          rooms={rooms}
+                          locations={locations}
+                          locationId={locDraftLocationId}
+                          shelfLevel={locDraftShelfLevel}
+                          onChange={(next) => {
+                            setLocDraftLocationId(next.location_id);
+                            setLocDraftShelfLevel(next.shelf_level);
+                          }}
+                        />
+                      ) : (
+                        <div className="space-y-2.5">
+                          <div>
+                            <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                              Plateforme / Source
+                            </label>
+                            <input
+                              type="text"
+                              value={locDraftSourceNote}
+                              onChange={(e) =>
+                                setLocDraftSourceNote(e.target.value)
+                              }
+                              placeholder="Ex. Netflix, Disney+, Prime Video…"
+                              className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-cyan-500 focus:outline-none"
+                            />
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {STREAMING_QUICK_SOURCES.map((src) => {
+                              const active =
+                                locDraftSourceNote.trim().toLowerCase() ===
+                                src.toLowerCase();
+                              return (
+                                <button
+                                  key={src}
+                                  type="button"
+                                  aria-pressed={active}
+                                  onClick={() => setLocDraftSourceNote(src)}
+                                  className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                                    active
+                                      ? 'border-cyan-500/60 bg-cyan-500/20 text-cyan-800 dark:text-cyan-200'
+                                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-zinc-700 hover:border-cyan-400/50 dark:text-zinc-300'
+                                  }`}
+                                >
+                                  {src}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="flex gap-2 border-t border-[var(--border-subtle)] pt-3">
+                        <button
+                          type="button"
+                          onClick={cancelLocationEditor}
+                          className="flex-1 rounded-2xl border border-[var(--border-subtle)] bg-zinc-100 py-2.5 text-xs font-semibold text-zinc-800 hover:border-[var(--border-strong)] dark:bg-zinc-900 dark:text-zinc-200"
+                        >
+                          Annuler
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy || !isLocationDraftDirty}
+                          onClick={handleRequestSaveLocation}
+                          className="flex flex-1 items-center justify-center gap-1.5 rounded-2xl bg-[#f59e0b] py-2.5 text-xs font-bold text-black transition disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          Enregistrer
+                        </button>
+                      </div>
                     </div>
                   )}
-
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setEditingPresence(false)}
-                      className="flex-1 rounded-xl border border-[#27272a] bg-zinc-900 py-2 text-xs font-semibold text-zinc-300"
-                    >
-                      Annuler
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleSavePresence()}
-                      className="flex-1 rounded-xl bg-[#f59e0b] py-2 text-xs font-bold text-black disabled:opacity-40"
-                    >
-                      Enregistrer
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
+                </section>
+              );
+            })()}
 
             {/* Visionnage : FILM */}
             {item.media_type === 'movie' && (
@@ -1329,7 +1478,7 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                       }}
                       className={`inline-flex flex-1 items-center justify-center gap-2 rounded-2xl border py-3 text-sm font-bold transition active:scale-[0.98] disabled:opacity-40 ${
                         todayMovieSession.activeMemberHasTodayWatch
-                          ? 'border-[#f59e0b] bg-[#f59e0b]/20 text-amber-200 hover:bg-[#f59e0b]/30'
+                          ? 'border-[#f59e0b] bg-[#f59e0b]/20 text-amber-800 dark:text-amber-200 hover:bg-[#f59e0b]/30'
                           : 'border-[#f59e0b] bg-[#f59e0b] text-black hover:bg-amber-400'
                       }`}
                     >
@@ -1358,8 +1507,8 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                       }
                       className={`flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-2xl border transition active:scale-95 ${
                         movieLoggerMode === 'past'
-                          ? 'border-zinc-600 bg-zinc-900 text-zinc-100'
-                          : 'border-[#27272a] bg-[#121216] text-zinc-400 hover:text-zinc-100'
+                          ? 'border-[var(--border-strong)] bg-zinc-100 dark:bg-zinc-900 text-[var(--text-primary)]'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                       }`}
                     >
                       <CalendarPlus className="h-4 w-4" />
@@ -1381,14 +1530,14 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                 )}
 
                 {/* Historique des visionnages */}
-                <div className="space-y-2.5 rounded-2xl border border-[#27272a] bg-[#121216] p-3.5">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-white">
-                    <Eye className="h-4 w-4 text-[#f59e0b]" />
+                <div className="space-y-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--text-primary)]">
+                    <Eye className="h-4 w-4 text-amber-700 dark:text-[#f59e0b]" />
                     <span>Visionnages ({movieWatchHistory.length})</span>
                   </div>
 
                   {movieWatchHistory.length === 0 ? (
-                    <p className="text-center text-xs italic text-zinc-500">
+                    <p className="text-center text-xs italic text-[var(--text-muted)]">
                       Personne n&apos;a encore marqué ce film comme vu.
                     </p>
                   ) : (
@@ -1404,10 +1553,10 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
 
             {/* Visionnage : SÉRIE */}
             {item.media_type === 'series' && (
-              <div className="space-y-3 rounded-2xl border border-[#27272a] bg-[#121216] p-3.5">
+              <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-white">
-                    <Eye className="h-4 w-4 text-[#f59e0b]" />
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--text-primary)]">
+                    <Eye className="h-4 w-4 text-amber-700 dark:text-[#f59e0b]" />
                     <span>
                       Saisons {activeMember ? `· ${activeMember.name}` : ''}
                     </span>
@@ -1415,20 +1564,20 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                 </div>
 
                 {item.seasons.length === 0 ? (
-                  <p className="text-center text-xs italic text-zinc-500">
+                  <p className="text-center text-xs italic text-[var(--text-muted)]">
                     Aucune saison renseignée. Modifiez la fiche pour en ajouter.
                   </p>
                 ) : (
                   <>
                     <div className="flex items-center gap-2">
-                      <label className="shrink-0 text-[11px] text-zinc-400">
+                      <label className="shrink-0 text-[11px] text-[var(--text-secondary)]">
                         Date optionnelle :
                       </label>
                       <input
                         type="date"
                         value={episodeDate}
                         onChange={(e) => setEpisodeDate(e.target.value)}
-                        className="min-w-0 flex-1 rounded-xl border border-[#27272a] bg-zinc-950 px-2.5 py-1.5 text-[16px] text-white"
+                        className="min-w-0 flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[16px] text-[var(--text-primary)]"
                       />
                     </div>
 
@@ -1446,6 +1595,23 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                         const expanded = expandedSeasonId === season.id;
                         const effLoc = getEffectiveSeasonLocation(item, season);
                         const effPres = getEffectiveSeasonPresence(item, season);
+                        const mainOwners = item.owner_member_ids
+                          .map((id) => memberMap.get(id))
+                          .filter((m): m is DvdMember => Boolean(m));
+                        const mainOwnerLabel =
+                          mainOwners.length > 0
+                            ? mainOwners.map((m) => m.name).join(', ')
+                            : 'Famille / Commun';
+                        const seasonOwners = season.owner_member_ids
+                          .map((id) => memberMap.get(id))
+                          .filter((m): m is DvdMember => Boolean(m));
+                        const showSeasonOwnerBadge =
+                          season.owner_member_ids.length > 0 &&
+                          !areOwnerListsEqual(
+                            season.owner_member_ids,
+                            item.owner_member_ids,
+                          ) &&
+                          seasonOwners.length > 0;
 
                         const watchedEpSet = new Set<number>();
                         if (activeMember) {
@@ -1463,7 +1629,7 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                         return (
                           <div
                             key={season.id}
-                            className="overflow-hidden rounded-2xl border border-[#27272a] bg-zinc-950/70"
+                            className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
                           >
                             <button
                               type="button"
@@ -1474,20 +1640,36 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                             >
                               <div className="min-w-0 flex-1">
                                 <div className="flex flex-wrap items-center gap-1.5">
-                                  <span className="text-xs font-bold text-white">
+                                  <span className="text-xs font-bold text-[var(--text-primary)]">
                                     Saison {season.season_number}
                                   </span>
                                   {season.year && (
-                                    <span className="text-[10px] text-zinc-500">
+                                    <span className="text-[10px] text-[var(--text-muted)]">
                                       ({season.year})
+                                    </span>
+                                  )}
+                                  {showSeasonOwnerBadge && (
+                                    <span className="inline-flex items-center gap-1 rounded-full border border-[#f59e0b]/40 bg-[#f59e0b]/12 px-1.5 py-0.5 text-[9px] font-semibold text-amber-800 dark:text-amber-200">
+                                      <span className="inline-flex items-center gap-0.5">
+                                        {seasonOwners.map((o) => (
+                                          <span
+                                            key={o.id}
+                                            className="h-1.5 w-1.5 rounded-full"
+                                            style={{ backgroundColor: o.color }}
+                                          />
+                                        ))}
+                                      </span>
+                                      {seasonOwners
+                                        .map((o) => o.name)
+                                        .join(', ')}
                                     </span>
                                   )}
                                   {effPres.presence_status !== 'on_shelf' && (
                                     <span
                                       className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
                                         effPres.presence_status === 'missing'
-                                          ? 'bg-red-500/20 text-red-300'
-                                          : 'bg-amber-500/20 text-amber-300'
+                                          ? 'bg-red-500/20 text-red-700 dark:text-red-300'
+                                          : 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
                                       }`}
                                     >
                                       {effPres.presence_status === 'missing'
@@ -1501,26 +1683,142 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                   )}
                                 </div>
                                 <div className="mt-1.5 flex items-center gap-2">
-                                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-zinc-800">
+                                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
                                     <div
                                       className="h-full rounded-full bg-[#f59e0b] transition-all"
                                       style={{ width: `${pct}%` }}
                                     />
                                   </div>
-                                  <span className="shrink-0 text-[10px] font-semibold text-zinc-400">
+                                  <span className="shrink-0 text-[10px] font-semibold text-[var(--text-secondary)]">
                                     {progress.watched} / {progress.total} ép.
                                   </span>
                                 </div>
                               </div>
                               {expanded ? (
-                                <ChevronUp className="h-4 w-4 shrink-0 text-zinc-400" />
+                                <ChevronUp className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" />
                               ) : (
-                                <ChevronDown className="h-4 w-4 shrink-0 text-zinc-400" />
+                                <ChevronDown className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" />
                               )}
                             </button>
 
                             {expanded && (
-                              <div className="space-y-3 border-t border-[#27272a] p-3">
+                              <div className="space-y-3 border-t border-[var(--border-subtle)] p-3">
+                                {members.length > 0 && (
+                                  <div className="w-full min-w-0 space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-2">
+                                    <span className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                                      Propriétaire(s) S{season.season_number}
+                                    </span>
+                                    <div
+                                      role="group"
+                                      aria-label={`Propriétaires de la saison ${season.season_number}`}
+                                      className="flex w-full min-w-0 flex-wrap items-center gap-1.5"
+                                    >
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        aria-pressed={
+                                          season.owner_member_ids.length === 0
+                                        }
+                                        onClick={() => {
+                                          if (
+                                            season.owner_member_ids.length === 0
+                                          )
+                                            return;
+                                          void (async () => {
+                                            setBusy(true);
+                                            try {
+                                              await updateDvdSeasonOwners(
+                                                season.id,
+                                                [],
+                                              );
+                                              await refreshSnapshot();
+                                              notify(
+                                                `Propriétaire(s) de la saison ${season.season_number} mis à jour.`,
+                                              );
+                                            } catch (err) {
+                                              notify(
+                                                formatReadableDvdError(err),
+                                                'error',
+                                              );
+                                            } finally {
+                                              setBusy(false);
+                                            }
+                                          })();
+                                        }}
+                                        className={`max-w-full truncate rounded-full border px-2 py-1 text-[10px] font-semibold transition ${
+                                          season.owner_member_ids.length === 0
+                                            ? 'border-[#f59e0b] bg-[#f59e0b]/20 text-amber-800 dark:text-amber-200'
+                                            : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                                        }`}
+                                      >
+                                        Par défaut ({mainOwnerLabel})
+                                      </button>
+                                      {members.map((m) => {
+                                        const active =
+                                          season.owner_member_ids.includes(
+                                            m.id,
+                                          );
+                                        return (
+                                          <button
+                                            key={m.id}
+                                            type="button"
+                                            disabled={busy}
+                                            aria-pressed={active}
+                                            onClick={() => {
+                                              const toggled =
+                                                toggleOwnerMemberId(
+                                                  season.owner_member_ids,
+                                                  m.id,
+                                                );
+                                              const nextOwners =
+                                                toggled.length === 0 ||
+                                                areOwnerListsEqual(
+                                                  toggled,
+                                                  item.owner_member_ids,
+                                                )
+                                                  ? []
+                                                  : toggled;
+                                              void (async () => {
+                                                setBusy(true);
+                                                try {
+                                                  await updateDvdSeasonOwners(
+                                                    season.id,
+                                                    nextOwners,
+                                                  );
+                                                  await refreshSnapshot();
+                                                  notify(
+                                                    `Propriétaire(s) de la saison ${season.season_number} mis à jour.`,
+                                                  );
+                                                } catch (err) {
+                                                  notify(
+                                                    formatReadableDvdError(err),
+                                                    'error',
+                                                  );
+                                                } finally {
+                                                  setBusy(false);
+                                                }
+                                              })();
+                                            }}
+                                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[10px] font-semibold transition ${
+                                              active
+                                                ? 'border-[#f59e0b] bg-[#f59e0b]/20 text-amber-800 dark:text-amber-200'
+                                                : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-zinc-700 hover:border-[var(--border-strong)] dark:text-zinc-300'
+                                            }`}
+                                          >
+                                            <span
+                                              className="h-2 w-2 rounded-full"
+                                              style={{
+                                                backgroundColor: m.color,
+                                              }}
+                                            />
+                                            {m.name}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                )}
+
                                 {activeMember && (
                                   <div className="flex flex-wrap items-center gap-2">
                                     <button
@@ -1555,7 +1853,7 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                               },
                                         )
                                       }
-                                      className="inline-flex items-center gap-1 rounded-xl border border-[#f59e0b]/45 bg-[#f59e0b]/15 px-3 py-1.5 text-[11px] font-semibold text-amber-200"
+                                      className="inline-flex items-center gap-1 rounded-xl border border-[#f59e0b]/45 bg-[#f59e0b]/15 px-3 py-1.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200"
                                     >
                                       <Star className="h-3 w-3" />
                                       Noter la saison
@@ -1582,8 +1880,8 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                       className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border transition ${
                                         seasonLogger?.seasonId === season.id &&
                                         seasonLogger.mode === 'past'
-                                          ? 'border-zinc-600 bg-zinc-900 text-zinc-100'
-                                          : 'border-[#27272a] bg-[#121216] text-zinc-400 hover:text-zinc-100'
+                                          ? 'border-[var(--border-strong)] bg-zinc-100 dark:bg-zinc-900 text-[var(--text-primary)]'
+                                          : 'border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                                       }`}
                                     >
                                       <CalendarPlus className="h-3.5 w-3.5" />
@@ -1597,7 +1895,7 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                             season.id,
                                           )
                                         }
-                                        className="rounded-xl border border-[#27272a] bg-zinc-900 px-3 py-1.5 text-[11px] font-semibold text-zinc-300"
+                                        className="rounded-xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 px-3 py-1.5 text-[11px] font-semibold text-zinc-700 dark:text-zinc-300"
                                       >
                                         Tout décocher
                                       </button>
@@ -1672,15 +1970,15 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                         }
                                         className={`relative rounded-xl border py-2 text-[11px] font-semibold transition ${
                                           isSelected
-                                            ? 'border-[#f59e0b] bg-[#f59e0b]/20 text-white'
+                                            ? 'border-[#f59e0b] bg-[#f59e0b]/20 text-[var(--text-primary)]'
                                             : isWatched
-                                              ? 'border-[#10b981]/60 bg-[#10b981]/20 text-[#6ee7b7]'
-                                              : 'border-[#27272a] bg-[#121216] text-zinc-400 hover:border-zinc-600'
+                                              ? 'border-[#10b981]/60 bg-[#10b981]/20 text-emerald-700 dark:text-[#6ee7b7]'
+                                              : 'border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
                                         }`}
                                       >
                                         Ép. {epNum}
                                         {hasEpRating && (
-                                          <Star className="absolute right-1 top-1 h-2.5 w-2.5 fill-[#f59e0b] text-[#f59e0b]" />
+                                          <Star className="absolute right-1 top-1 h-2.5 w-2.5 fill-[#f59e0b] text-amber-700 dark:text-[#f59e0b]" />
                                         )}
                                       </button>
                                     );
@@ -1706,9 +2004,9 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                       episodeLogger.episodeNumber === epNum;
 
                                     return (
-                                      <div className="space-y-2.5 rounded-2xl border border-[#f59e0b]/35 bg-[#121216] p-2.5">
+                                      <div className="space-y-2.5 rounded-2xl border border-[#f59e0b]/35 bg-[var(--bg-card)] p-2.5">
                                         <div className="flex flex-wrap items-center justify-between gap-2">
-                                          <span className="text-xs font-bold text-white">
+                                          <span className="text-xs font-bold text-[var(--text-primary)]">
                                             Saison {season.season_number} · Ép.{' '}
                                             {epNum}
                                           </span>
@@ -1724,8 +2022,8 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                               }
                                               className={`rounded-xl border px-2.5 py-1 text-[10px] font-bold ${
                                                 isWatched
-                                                  ? 'border-red-500/35 bg-red-500/10 text-red-300'
-                                                  : 'border-[#10b981]/50 bg-[#10b981]/15 text-[#6ee7b7]'
+                                                  ? 'border-red-500/35 bg-red-500/10 text-red-700 dark:text-red-300'
+                                                  : 'border-[#10b981]/50 bg-[#10b981]/15 text-emerald-700 dark:text-[#6ee7b7]'
                                               }`}
                                             >
                                               {isWatched
@@ -1792,8 +2090,8 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                               className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border transition ${
                                                 isEpLoggerOpen &&
                                                 episodeLogger.mode === 'past'
-                                                  ? 'border-zinc-600 bg-zinc-900 text-zinc-100'
-                                                  : 'border-[#27272a] bg-zinc-950 text-zinc-400 hover:text-zinc-100'
+                                                  ? 'border-[var(--border-strong)] bg-zinc-100 dark:bg-zinc-900 text-[var(--text-primary)]'
+                                                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                                               }`}
                                             >
                                               <CalendarPlus className="h-3.5 w-3.5" />
@@ -1836,10 +2134,10 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                   })()}
 
                                 {item.ownership_type === 'physical' && (
-                                  <div className="border-t border-[#27272a] pt-2.5">
+                                  <div className="border-t border-[var(--border-subtle)] pt-2.5">
                                     {editingSeasonLocId !== season.id ? (
                                       <div className="flex items-center justify-between gap-2 text-[11px]">
-                                        <span className="text-zinc-400">
+                                        <span className="text-[var(--text-secondary)]">
                                           {effLoc.isOverride || effPres.isOverride
                                             ? `Propre : ${formatLocationLabel(
                                                 effLoc.location_id,
@@ -1854,14 +2152,14 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                           onClick={() =>
                                             openSeasonOverrideEditor(season)
                                           }
-                                          className="font-semibold text-[#f59e0b]"
+                                          className="font-semibold text-amber-700 dark:text-[#f59e0b]"
                                         >
                                           Lieu / prêt saison
                                         </button>
                                       </div>
                                     ) : (
                                       <div className="space-y-2">
-                                        <label className="flex items-center justify-between text-[11px] text-zinc-300">
+                                        <label className="flex items-center justify-between text-[11px] text-zinc-700 dark:text-zinc-300">
                                           <span>
                                             Emplacement / statut propre
                                           </span>
@@ -1913,7 +2211,7 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                                     | '',
                                                 )
                                               }
-                                              className="w-full rounded-xl border border-[#27272a] bg-[#121216] px-2.5 py-1.5 text-[16px] text-white"
+                                              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5 text-[16px] text-[var(--text-primary)]"
                                             >
                                               <option value="">
                                                 Hériter du statut série
@@ -1940,7 +2238,7 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                                     )
                                                   }
                                                   placeholder="Prêtée à…"
-                                                  className="rounded-xl border border-[#27272a] bg-[#121216] px-2.5 py-1.5 text-[16px] text-white"
+                                                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5 text-[16px] text-[var(--text-primary)]"
                                                 />
                                                 <input
                                                   type="date"
@@ -1950,7 +2248,7 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                                       e.target.value,
                                                     )
                                                   }
-                                                  className="rounded-xl border border-[#27272a] bg-[#121216] px-2.5 py-1.5 text-[16px] text-white"
+                                                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5 text-[16px] text-[var(--text-primary)]"
                                                 />
                                               </div>
                                             )}
@@ -1963,7 +2261,7 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                             onClick={() =>
                                               setEditingSeasonLocId(null)
                                             }
-                                            className="flex-1 rounded-xl border border-[#27272a] bg-zinc-900 py-1.5 text-[11px] font-semibold text-zinc-300"
+                                            className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 py-1.5 text-[11px] font-semibold text-zinc-700 dark:text-zinc-300"
                                           >
                                             Annuler
                                           </button>
@@ -2004,6 +2302,7 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
         item={item}
         rooms={rooms}
         locations={locations}
+        members={members}
         existingItems={items}
         suggestions={suggestions}
         onClose={() => setIsEditOpen(false)}
@@ -2053,6 +2352,22 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
         confirmLabel="Supprimer"
         onCancel={() => setPendingDeleteWatch(null)}
         onConfirm={() => void handleConfirmDeleteWatch()}
+      />
+
+      <ConfirmDialog
+        open={confirmSwitchToStreaming}
+        title="Passer cette œuvre en Streaming ?"
+        description={
+          item.media_type === 'series'
+            ? "L'emplacement, le statut de prêt/absence et les surcharges d'emplacement de toutes les saisons seront réinitialisés. L'historique des visionnages, les notes et les commentaires restent intacts."
+            : "L'emplacement et le statut de prêt/absence seront réinitialisés. L'historique des visionnages, les notes et les commentaires restent intacts."
+        }
+        confirmLabel="Passer en Streaming"
+        onCancel={() => setConfirmSwitchToStreaming(false)}
+        onConfirm={() => {
+          setConfirmSwitchToStreaming(false);
+          void performSaveLocation();
+        }}
       />
 
       <ConfirmDialog

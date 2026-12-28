@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  BarChart3,
   Check,
   Download,
   Home,
@@ -11,22 +12,27 @@ import {
   Lock,
   Plus,
   Save,
+  SunMoon,
   Trash2,
   Upload,
   User,
   Users,
 } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { ThemeToggle } from '@/components/ThemeToggle';
 import { exportDvdData, validateDvdBackupPayload } from '@/lib/dvd/dataStore';
+import { computeMemberCollectionStats } from '@/lib/dvd/domain';
 import {
   DVD_MEMBER_COLORS,
   type DvdBackupPayload,
+  type DvdItemWithDetails,
   type DvdLocation,
   type DvdMember,
   type DvdRoom,
 } from '@/lib/dvd/types';
 
 interface DvdSettingsTabProps {
+  items?: DvdItemWithDetails[];
   members: DvdMember[];
   activeMemberId: string;
   onSelectActiveMember: (id: string) => void;
@@ -60,6 +66,7 @@ interface DvdSettingsTabProps {
 }
 
 export function DvdSettingsTab({
+  items = [],
   members,
   activeMemberId,
   onSelectActiveMember,
@@ -102,6 +109,16 @@ export function DvdSettingsTab({
 
   // Delete confirmation
   const [locToDelete, setLocToDelete] = useState<DvdLocation | null>(null);
+
+  const collectionStats = useMemo(
+    () =>
+      computeMemberCollectionStats(
+        items,
+        items.flatMap((it) => it.seasons),
+        members,
+      ),
+    [items, members],
+  );
 
   // Import JSON backup confirmation
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -318,14 +335,14 @@ export function DvdSettingsTab({
   return (
     <div className="space-y-4">
       {/* Compte actif (changement rapide -> redirection vers Collection) */}
-      <section className="rounded-3xl border border-[#f59e0b]/40 bg-[#121216] p-4">
+      <section className="rounded-3xl border border-[#f59e0b]/40 bg-[var(--bg-card)] p-4">
         <div className="mb-3 flex items-center gap-2">
-          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#f59e0b]/15 text-[#f59e0b]">
+          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#f59e0b]/15 text-amber-700 dark:text-[#f59e0b]">
             <User className="h-4 w-4" />
           </span>
           <div>
-            <h2 className="text-sm font-bold text-white">Compte actif</h2>
-            <p className="text-[11px] text-zinc-400">
+            <h2 className="text-sm font-bold text-[var(--text-primary)]">Compte actif</h2>
+            <p className="text-[11px] text-[var(--text-secondary)]">
               Choisissez votre profil — retour automatique vers Collection
             </p>
           </div>
@@ -341,8 +358,8 @@ export function DvdSettingsTab({
                 onClick={() => onSelectActiveMember(member.id)}
                 className={`flex items-center justify-between gap-2.5 rounded-2xl border px-3.5 py-2.5 text-left transition active:scale-[0.98] ${
                   isActive
-                    ? 'border-[#f59e0b]/70 bg-[#f59e0b]/15 text-white'
-                    : 'border-[#27272a] bg-zinc-950/70 text-zinc-300 hover:border-zinc-600'
+                    ? 'border-[#f59e0b]/70 bg-[#f59e0b]/15 text-[var(--text-primary)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-zinc-700 dark:text-zinc-300 hover:border-[var(--border-strong)]'
                 }`}
               >
                 <span className="flex min-w-0 items-center gap-2.5">
@@ -357,7 +374,7 @@ export function DvdSettingsTab({
                   </span>
                 </span>
                 {isActive && (
-                  <Check className="h-4 w-4 shrink-0 text-[#f59e0b]" />
+                  <Check className="h-4 w-4 shrink-0 text-amber-700 dark:text-[#f59e0b]" />
                 )}
               </button>
             );
@@ -366,16 +383,16 @@ export function DvdSettingsTab({
       </section>
 
       {/* Membres famille */}
-      <section className="rounded-3xl border border-[#27272a] bg-[#121216] p-4">
+      <section className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-4">
         <div className="mb-3 flex items-center gap-2">
-          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#f59e0b]/15 text-[#f59e0b]">
+          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#f59e0b]/15 text-amber-700 dark:text-[#f59e0b]">
             <Users className="h-4 w-4" />
           </span>
           <div>
-            <h2 className="text-sm font-bold text-white">
+            <h2 className="text-sm font-bold text-[var(--text-primary)]">
               Membres de la famille ({members.length})
             </h2>
-            <p className="text-[11px] text-zinc-400">
+            <p className="text-[11px] text-[var(--text-secondary)]">
               Personnalisez les noms et couleurs des profils
             </p>
           </div>
@@ -389,7 +406,7 @@ export function DvdSettingsTab({
             return (
               <div
                 key={member.id}
-                className="space-y-2 rounded-2xl border border-[#27272a] bg-zinc-950/70 p-3"
+                className="space-y-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"
               >
                 <div className="flex items-center gap-2">
                   <span
@@ -405,7 +422,7 @@ export function DvdSettingsTab({
                         [member.id]: { ...draft, name: e.target.value },
                       }))
                     }
-                    className="min-w-0 flex-1 rounded-xl border border-[#27272a] bg-[#121216] px-2.5 py-1.5 text-[16px] text-white focus:border-[#f59e0b] focus:outline-none"
+                    className="min-w-0 flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5 text-[16px] text-[var(--text-primary)] focus:border-[#f59e0b] focus:outline-none"
                   />
                   <button
                     type="button"
@@ -440,17 +457,17 @@ export function DvdSettingsTab({
                 </div>
 
                 {/* PIN Wishlist (4 chiffres, optionnel, uniquement pour la Wishlist) */}
-                <div className="space-y-1.5 border-t border-[#27272a] pt-2.5">
+                <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-zinc-400">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text-secondary)]">
                       <Lock className="h-3 w-3" />
                       PIN Wishlist (4 chiffres)
                     </span>
                     <span
                       className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                         member.wishlist_pin
-                          ? 'bg-emerald-500/15 text-emerald-300'
-                          : 'bg-zinc-900 text-zinc-500'
+                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-zinc-100 dark:bg-zinc-900 text-[var(--text-muted)]'
                       }`}
                     >
                       {member.wishlist_pin ? 'PIN actif' : 'Aucun PIN'}
@@ -473,7 +490,7 @@ export function DvdSettingsTab({
                       }}
                       placeholder={member.wishlist_pin ? 'Nouveau PIN' : '••••'}
                       aria-label={`PIN Wishlist pour ${member.name}`}
-                      className="min-w-0 flex-1 rounded-xl border border-[#27272a] bg-[#121216] px-2.5 py-1.5 text-center font-mono text-[16px] tracking-[0.35em] text-white placeholder:tracking-normal placeholder:text-zinc-500 focus:border-[#f59e0b] focus:outline-none"
+                      className="min-w-0 flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5 text-center font-mono text-[16px] tracking-[0.35em] text-[var(--text-primary)] placeholder:tracking-normal placeholder:text-[var(--text-muted)] focus:border-[#f59e0b] focus:outline-none"
                     />
                     <button
                       type="button"
@@ -516,7 +533,7 @@ export function DvdSettingsTab({
                             setBusy(false);
                           }
                         }}
-                        className="inline-flex h-[38px] shrink-0 items-center rounded-xl border border-red-500/30 bg-red-500/10 px-2.5 text-xs font-semibold text-red-300 hover:bg-red-500/20 disabled:opacity-40"
+                        className="inline-flex h-[38px] shrink-0 items-center rounded-xl border border-red-500/30 bg-red-500/10 px-2.5 text-xs font-semibold text-red-700 dark:text-red-300 hover:bg-red-500/20 disabled:opacity-40"
                       >
                         Retirer
                       </button>
@@ -529,15 +546,100 @@ export function DvdSettingsTab({
         </div>
       </section>
 
-      {/* Pièces (dvd_rooms) */}
-      <section className="rounded-3xl border border-[#27272a] bg-[#121216] p-4">
+      {/* Statistiques de la collection (Physique uniquement, 1 saison = 1 série) */}
+      <section className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 shadow-sm dark:shadow-none">
         <div className="mb-3 flex items-center gap-2">
-          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#f59e0b]/15 text-[#f59e0b]">
+          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#f59e0b]/15 text-amber-700 dark:text-[#f59e0b]">
+            <BarChart3 className="h-4 w-4" />
+          </span>
+          <div>
+            <h2 className="text-sm font-bold text-[var(--text-primary)]">
+              Statistiques de la collection (Physique)
+            </h2>
+            <p className="text-[11px] text-[var(--text-secondary)]">
+              Supports physiques uniquement · 1 saison = 1 série
+            </p>
+          </div>
+        </div>
+
+        <div className="overflow-hidden rounded-2xl border border-[var(--border-subtle)]">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                <th className="px-3 py-2">Profil</th>
+                <th className="px-2 py-2 text-right">Films</th>
+                <th className="px-2 py-2 text-right">Séries (saisons)</th>
+                <th className="px-3 py-2 text-right">Total</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border-subtle)]">
+              {[...collectionStats.members, collectionStats.family].map(
+                (row) => (
+                  <tr
+                    key={row.memberId ?? '__family__'}
+                    className="bg-[var(--bg-card)]"
+                  >
+                    <td className="px-3 py-2 font-medium text-[var(--text-primary)]">
+                      <span className="inline-flex items-center gap-2">
+                        <span
+                          className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                            row.color ? '' : 'bg-zinc-400 dark:bg-zinc-500'
+                          }`}
+                          style={
+                            row.color
+                              ? { backgroundColor: row.color }
+                              : undefined
+                          }
+                        />
+                        <span className="truncate">{row.name}</span>
+                      </span>
+                    </td>
+                    <td className="px-2 py-2 text-right tabular-nums text-[var(--text-secondary)]">
+                      {row.movies}
+                    </td>
+                    <td className="px-2 py-2 text-right tabular-nums text-[var(--text-secondary)]">
+                      {row.series}
+                    </td>
+                    <td className="px-3 py-2 text-right font-bold tabular-nums text-[var(--text-primary)]">
+                      {row.total}
+                    </td>
+                  </tr>
+                ),
+              )}
+            </tbody>
+            <tfoot>
+              <tr className="border-t border-[var(--border-strong)] bg-[#f59e0b]/10 font-bold text-[var(--text-primary)]">
+                <td className="px-3 py-2">Total général</td>
+                <td className="px-2 py-2 text-right tabular-nums">
+                  {collectionStats.total.movies}
+                </td>
+                <td className="px-2 py-2 text-right tabular-nums">
+                  {collectionStats.total.series}
+                </td>
+                <td className="px-3 py-2 text-right tabular-nums text-amber-800 dark:text-[#f59e0b]">
+                  {collectionStats.total.total}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        {collectionStats.hasSharedOwnership && (
+          <p className="mt-2 text-[11px] text-[var(--text-muted)]">
+            Certains titres ou saisons sont en co-propriété : ils comptent pour
+            chaque propriétaire, mais une seule fois dans le total général.
+          </p>
+        )}
+      </section>
+
+      {/* Pièces (dvd_rooms) */}
+      <section className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-4">
+        <div className="mb-3 flex items-center gap-2">
+          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#f59e0b]/15 text-amber-700 dark:text-[#f59e0b]">
             <Home className="h-4 w-4" />
           </span>
           <div>
-            <h2 className="text-sm font-bold text-white">Pièces</h2>
-            <p className="text-[11px] text-zinc-400">
+            <h2 className="text-sm font-bold text-[var(--text-primary)]">Pièces</h2>
+            <p className="text-[11px] text-[var(--text-secondary)]">
               Niveau supérieur aux étagères (Salon, Bureau, Chambre…)
             </p>
           </div>
@@ -549,7 +651,7 @@ export function DvdSettingsTab({
             value={newRoomName}
             onChange={(e) => setNewRoomName(e.target.value)}
             placeholder="Ex. Salon, Bureau…"
-            className="min-w-0 flex-1 rounded-2xl border border-[#27272a] bg-zinc-950 px-3 py-2 text-[16px] text-white placeholder:text-zinc-500 focus:border-[#f59e0b] focus:outline-none"
+            className="min-w-0 flex-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#f59e0b] focus:outline-none"
           />
           <button
             type="button"
@@ -563,7 +665,7 @@ export function DvdSettingsTab({
         </div>
 
         {rooms.length === 0 ? (
-          <p className="py-2 text-center text-xs italic text-zinc-500">
+          <p className="py-2 text-center text-xs italic text-[var(--text-muted)]">
             Aucune pièce définie (optionnel).
           </p>
         ) : (
@@ -577,7 +679,7 @@ export function DvdSettingsTab({
               return (
                 <div
                   key={room.id}
-                  className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#27272a] bg-zinc-950/70 p-2.5"
+                  className="flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5"
                 >
                   <input
                     type="text"
@@ -588,9 +690,9 @@ export function DvdSettingsTab({
                         [room.id]: e.target.value,
                       }))
                     }
-                    className="min-w-0 flex-1 rounded-xl border border-[#27272a] bg-[#121216] px-2.5 py-1.5 text-[16px] text-white focus:border-[#f59e0b] focus:outline-none"
+                    className="min-w-0 flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5 text-[16px] text-[var(--text-primary)] focus:border-[#f59e0b] focus:outline-none"
                   />
-                  <span className="shrink-0 text-[10px] text-zinc-500">
+                  <span className="shrink-0 text-[10px] text-[var(--text-muted)]">
                     {shelfCountInRoom} étag.
                   </span>
                   <div className="flex items-center gap-1">
@@ -599,7 +701,7 @@ export function DvdSettingsTab({
                       disabled={idx === 0 || busy}
                       aria-label="Monter la pièce"
                       onClick={() => void handleMoveRoom(idx, -1)}
-                      className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#27272a] bg-[#121216] text-zinc-300 disabled:opacity-30"
+                      className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-zinc-700 dark:text-zinc-300 disabled:opacity-30"
                     >
                       <ArrowUp className="h-3.5 w-3.5" />
                     </button>
@@ -608,7 +710,7 @@ export function DvdSettingsTab({
                       disabled={idx === rooms.length - 1 || busy}
                       aria-label="Descendre la pièce"
                       onClick={() => void handleMoveRoom(idx, 1)}
-                      className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#27272a] bg-[#121216] text-zinc-300 disabled:opacity-30"
+                      className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-zinc-700 dark:text-zinc-300 disabled:opacity-30"
                     >
                       <ArrowDown className="h-3.5 w-3.5" />
                     </button>
@@ -628,7 +730,7 @@ export function DvdSettingsTab({
                       disabled={busy}
                       aria-label={`Supprimer ${room.name}`}
                       onClick={() => setRoomToDelete(room)}
-                      className="flex h-8 w-8 items-center justify-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-400"
+                      className="flex h-8 w-8 items-center justify-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -641,14 +743,14 @@ export function DvdSettingsTab({
       </section>
 
       {/* Étagères (dvd_locations) regroupées par pièce */}
-      <section className="rounded-3xl border border-[#27272a] bg-[#121216] p-4">
+      <section className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-4">
         <div className="mb-3 flex items-center gap-2">
-          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#f59e0b]/15 text-[#f59e0b]">
+          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#f59e0b]/15 text-amber-700 dark:text-[#f59e0b]">
             <Layers className="h-4 w-4" />
           </span>
           <div>
-            <h2 className="text-sm font-bold text-white">Étagères</h2>
-            <p className="text-[11px] text-zinc-400">
+            <h2 className="text-sm font-bold text-[var(--text-primary)]">Étagères</h2>
+            <p className="text-[11px] text-[var(--text-secondary)]">
               Associez chaque étagère à une pièce et définissez son nombre
               d&apos;étages
             </p>
@@ -662,7 +764,7 @@ export function DvdSettingsTab({
               aria-label="Pièce de la nouvelle étagère"
               value={newLocRoomId}
               onChange={(e) => setNewLocRoomId(e.target.value)}
-              className="w-full rounded-2xl border border-[#27272a] bg-zinc-950 px-3 py-2 text-[16px] text-white focus:border-[#f59e0b] focus:outline-none"
+              className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-[16px] text-[var(--text-primary)] focus:border-[#f59e0b] focus:outline-none"
             >
               <option value="">Aucune pièce</option>
               {rooms.map((r) => (
@@ -678,7 +780,7 @@ export function DvdSettingsTab({
               value={newLocName}
               onChange={(e) => setNewLocName(e.target.value)}
               placeholder="Ex. Bibliothèque TV"
-              className="min-w-0 rounded-2xl border border-[#27272a] bg-zinc-950 px-3 py-2 text-[16px] text-white placeholder:text-zinc-500 focus:border-[#f59e0b] focus:outline-none"
+              className="min-w-0 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#f59e0b] focus:outline-none"
             />
             <input
               type="number"
@@ -688,7 +790,7 @@ export function DvdSettingsTab({
               onChange={(e) => setNewLocShelves(e.target.value)}
               aria-label="Nombre d'étages"
               placeholder="Ét."
-              className="rounded-2xl border border-[#27272a] bg-zinc-950 px-2.5 py-2 text-center text-[16px] text-white focus:border-[#f59e0b] focus:outline-none"
+              className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 text-center text-[16px] text-[var(--text-primary)] focus:border-[#f59e0b] focus:outline-none"
             />
             <button
               type="button"
@@ -704,7 +806,7 @@ export function DvdSettingsTab({
 
         {/* Liste des étagères regroupées par pièce */}
         {locations.length === 0 ? (
-          <p className="py-2 text-center text-xs italic text-zinc-500">
+          <p className="py-2 text-center text-xs italic text-[var(--text-muted)]">
             Aucune étagère enregistrée.
           </p>
         ) : (
@@ -712,7 +814,7 @@ export function DvdSettingsTab({
             {groupedLocations.map((group) => (
               <div key={group.room?.id ?? '__none__'} className="space-y-2">
                 {rooms.length > 0 && (
-                  <p className="px-1 text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                  <p className="px-1 text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
                     {group.label}
                   </p>
                 )}
@@ -729,7 +831,7 @@ export function DvdSettingsTab({
                   return (
                     <div
                       key={loc.id}
-                      className="space-y-2 rounded-2xl border border-[#27272a] bg-zinc-950/70 p-2.5"
+                      className="space-y-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5"
                     >
                       <div className="grid grid-cols-[1fr_70px] gap-2">
                         <input
@@ -741,7 +843,7 @@ export function DvdSettingsTab({
                               [loc.id]: { ...draft, name: e.target.value },
                             }))
                           }
-                          className="min-w-0 rounded-xl border border-[#27272a] bg-[#121216] px-2.5 py-1.5 text-[16px] text-white focus:border-[#f59e0b] focus:outline-none"
+                          className="min-w-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5 text-[16px] text-[var(--text-primary)] focus:border-[#f59e0b] focus:outline-none"
                         />
                         <input
                           type="number"
@@ -758,7 +860,7 @@ export function DvdSettingsTab({
                               },
                             }))
                           }
-                          className="w-full rounded-xl border border-[#27272a] bg-[#121216] px-2 py-1.5 text-center text-[16px] text-white focus:border-[#f59e0b] focus:outline-none"
+                          className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1.5 text-center text-[16px] text-[var(--text-primary)] focus:border-[#f59e0b] focus:outline-none"
                         />
                       </div>
 
@@ -772,7 +874,7 @@ export function DvdSettingsTab({
                               [loc.id]: { ...draft, room_id: e.target.value },
                             }))
                           }
-                          className="w-full rounded-xl border border-[#27272a] bg-[#121216] px-2.5 py-1.5 text-[16px] text-zinc-200 focus:border-[#f59e0b] focus:outline-none"
+                          className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5 text-[16px] text-zinc-800 dark:text-zinc-200 focus:border-[#f59e0b] focus:outline-none"
                         >
                           <option value="">Aucune pièce</option>
                           {rooms.map((r) => (
@@ -784,7 +886,7 @@ export function DvdSettingsTab({
                       )}
 
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px] text-zinc-500">
+                        <span className="text-[10px] text-[var(--text-muted)]">
                           {loc.shelf_count} étage
                           {loc.shelf_count > 1 ? 's' : ''}
                         </span>
@@ -794,7 +896,7 @@ export function DvdSettingsTab({
                             disabled={globalIdx <= 0 || busy}
                             aria-label="Monter"
                             onClick={() => void handleMoveLocation(loc.id, -1)}
-                            className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#27272a] bg-[#121216] text-zinc-300 disabled:opacity-30"
+                            className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-zinc-700 dark:text-zinc-300 disabled:opacity-30"
                           >
                             <ArrowUp className="h-3.5 w-3.5" />
                           </button>
@@ -805,7 +907,7 @@ export function DvdSettingsTab({
                             }
                             aria-label="Descendre"
                             onClick={() => void handleMoveLocation(loc.id, 1)}
-                            className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#27272a] bg-[#121216] text-zinc-300 disabled:opacity-30"
+                            className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-zinc-700 dark:text-zinc-300 disabled:opacity-30"
                           >
                             <ArrowDown className="h-3.5 w-3.5" />
                           </button>
@@ -825,7 +927,7 @@ export function DvdSettingsTab({
                             disabled={busy}
                             aria-label={`Supprimer ${loc.name}`}
                             onClick={() => setLocToDelete(loc)}
-                            className="flex h-8 w-8 items-center justify-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-400"
+                            className="flex h-8 w-8 items-center justify-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -840,16 +942,34 @@ export function DvdSettingsTab({
         )}
       </section>
 
+      {/* Apparence (Clair / Sombre / Auto) */}
+      <section className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 shadow-sm dark:shadow-none">
+        <div className="mb-3 flex items-center gap-2">
+          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#f59e0b]/15 text-amber-700 dark:text-[#f59e0b]">
+            <SunMoon className="h-4 w-4" />
+          </span>
+          <div>
+            <h2 className="text-sm font-bold text-[var(--text-primary)]">
+              Apparence
+            </h2>
+            <p className="text-[11px] text-[var(--text-secondary)]">
+              Thème clair, sombre ou automatique selon votre appareil
+            </p>
+          </div>
+        </div>
+        <ThemeToggle />
+      </section>
+
       {/* Export / Import JSON */}
-      <section className="rounded-3xl border border-[#27272a] bg-[#121216] p-4">
-        <h2 className="text-sm font-bold text-white">
+      <section className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-4">
+        <h2 className="text-sm font-bold text-[var(--text-primary)]">
           Sauvegarde &amp; Restauration (JSON)
         </h2>
-        <p className="mt-1 text-[11px] text-zinc-400">
+        <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
           Exporte ou restaure l&apos;intégralité des 13 tables{' '}
-          <code className="text-zinc-300">dvd_*</code> (incluant{' '}
-          <code className="text-zinc-300">dvd_rooms</code>, compatible Supabase
-          et <code className="text-zinc-300">localStorage</code>).
+          <code className="text-zinc-700 dark:text-zinc-300">dvd_*</code> (incluant{' '}
+          <code className="text-zinc-700 dark:text-zinc-300">dvd_rooms</code>, compatible Supabase
+          et <code className="text-zinc-700 dark:text-zinc-300">localStorage</code>).
         </p>
 
         <div className="mt-3 grid grid-cols-2 gap-2">
@@ -857,7 +977,7 @@ export function DvdSettingsTab({
             type="button"
             disabled={busy}
             onClick={() => void handleExportJson()}
-            className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#f59e0b]/40 bg-[#f59e0b]/15 py-2.5 text-xs font-semibold text-amber-200"
+            className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#f59e0b]/40 bg-[#f59e0b]/15 py-2.5 text-xs font-semibold text-amber-800 dark:text-amber-200"
           >
             <Download className="h-3.5 w-3.5" />
             Exporter JSON
@@ -867,7 +987,7 @@ export function DvdSettingsTab({
             type="button"
             disabled={busy}
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#27272a] bg-zinc-900 py-2.5 text-xs font-semibold text-zinc-200"
+            className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 py-2.5 text-xs font-semibold text-zinc-800 dark:text-zinc-200"
           >
             <Upload className="h-3.5 w-3.5" />
             Importer JSON

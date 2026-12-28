@@ -7,6 +7,7 @@ import {
   buildRoomShelvesView,
   buildShelfLocationView,
   buildWatchHistoryEntries,
+  computeMemberCollectionStats,
   createCollectionFiltersFromSearchParams,
   createDefaultCollectionFilters,
   dvdItemToInput,
@@ -27,9 +28,13 @@ import {
   getWishlistItemVisibility,
   getWishlistSessionKey,
   groupTempListItems,
+  hasActiveCollectionFilters,
+  hasPhysicalDataToResetOnStreamingSwitch,
   isValidWishlistPin,
   pickFromFamilyPool,
   pickRandomItem,
+  readCollectionSortMode,
+  saveCollectionSortMode,
   wishlistItemToDvdPrefill,
 } from '../dvd/domain';
 import { DVD_GEMINI_PROMPT, parseDvdGeminiJson } from '../dvd/geminiPrompt';
@@ -47,6 +52,15 @@ import {
   isDvdWatchFormDirty,
 } from '../dvd/unsavedChanges';
 import {
+  LOCATION_PICKER_NONE,
+  LOCATION_PICKER_UNASSIGNED,
+  readLastDvdLocation,
+  resolveInitialPhysicalLocation,
+  saveLastDvdLocation,
+  selectRoomForLocationPicker,
+  selectShelfForLocationPicker,
+} from '../dvd/lastLocation';
+import {
   addDvdItemToPermList,
   addDvdItemToTempList,
   addRandomPoolItem,
@@ -54,6 +68,7 @@ import {
   clearAllRandomPool,
   clearMemberRandomPool,
   createDvdItem,
+  createDvdItemsBatch,
   createDvdLocation,
   createDvdRoom,
   createPermList,
@@ -82,6 +97,7 @@ import {
   toggleRandomPoolItem,
   toggleWishlistPurchased,
   updateDvdItem,
+  updateDvdItemOwnership,
   updateDvdLocation,
   updateDvdMember,
   updateDvdRoom,
@@ -93,7 +109,14 @@ import {
   updateWishlistItem,
   validateDvdBackupPayload,
 } from '../dvd/dataStore';
-import { DVD_STORAGE_KEYS, type DvdItemInput } from '../dvd/types';
+import {
+  DVD_OWNER_FILTER_FAMILY,
+  DVD_STORAGE_KEYS,
+  type DvdItemInput,
+  type DvdItemWithDetails,
+  type DvdMember,
+  type DvdSeason,
+} from '../dvd/types';
 
 // Minimal mock window.localStorage for Node test environment
 function installLocalStorageMock() {
@@ -150,12 +173,13 @@ function makeMovieInput(overrides: Partial<DvdItemInput> = {}): DvdItemInput {
 }
 
 describe('DVD Gemini prompt & parser', () => {
-  it('forbids asking Gemini for poster URLs and requires billing order for cast_members', () => {
+  it('forbids asking Gemini for poster URLs and focuses on identification & physical support', () => {
     assert.match(DVD_GEMINI_PROMPT, /items/);
     assert.match(DVD_GEMINI_PROMPT, /poster_url/);
     assert.match(DVD_GEMINI_PROMPT, /INTERDICTION ABSOLUE/i);
-    assert.match(DVD_GEMINI_PROMPT, /ordre d'importance|tête d'affiche/i);
-    assert.match(DVD_GEMINI_PROMPT, /JAMAIS par ordre alphabétique/i);
+    assert.match(DVD_GEMINI_PROMPT, /title_fr/);
+    assert.match(DVD_GEMINI_PROMPT, /format/);
+    assert.match(DVD_GEMINI_PROMPT, /note/);
   });
 
   it('strips markdown fences, normalizes formats/seasons, and drops poster_url', () => {
@@ -404,6 +428,7 @@ describe('DVD localStorage dataStore (dvd_local_db_v1) & domain logic', () => {
       snap.items,
       {
         ...createDefaultCollectionFilters(),
+        ownershipType: 'all',
         unwatchedByActiveMember: true,
       },
       m1,
@@ -626,6 +651,11 @@ describe('DVD localStorage dataStore (dvd_local_db_v1) & domain logic', () => {
     assert.equal(single.location_id, salon.id);
     assert.equal(single.shelf_level, 1);
     assert.equal(single.poster_url, null);
+    assert.equal(single.is_exact, true);
+
+    // Even when Gemini explicitly sets is_exact: false, conversion forces is_exact: true
+    const forcedExact = parsedGeminiToDvdItemInput(parsed.items[2], initialCommon);
+    assert.equal(forcedExact.is_exact, true);
 
     // Batch drafts: duplicate (Inception 2010) auto-unchecked
     let drafts = createBatchDraftsFromGemini(parsed.items, snap.items, initialCommon);
@@ -987,11 +1017,26 @@ describe('DVD localStorage dataStore (dvd_local_db_v1) & domain logic', () => {
     // Changing any meaningful field -> dirty
     assert.equal(isDvdItemFormDirty({ ...base, year: 2011 }, base), true);
     assert.equal(isDvdItemFormDirty({ ...base, note: 'Coffret collector' }, base), true);
-    assert.equal(isDvdItemFormDirty({ ...base, is_exact: false }, base), true);
+    // is_exact is no longer exposed in the UI, so differing is_exact must NOT trigger dirty
+    assert.equal(isDvdItemFormDirty({ ...base, is_exact: false }, base), false);
     assert.equal(
       isDvdItemFormDirty({ ...base, poster_url: 'https://example.com/p.jpg' }, base),
       true,
     );
+
+    // Persistence always forces is_exact: true (create, batch, update)
+    const createdForced = await createDvdItem(
+      makeMovieInput({ title_fr: 'Forced Exact Film', is_exact: false }),
+    );
+    assert.equal(createdForced.is_exact, true);
+    const batchForced = await createDvdItemsBatch([
+      makeMovieInput({ title_fr: 'Forced Exact Batch', is_exact: false }),
+    ]);
+    assert.equal(batchForced[0].is_exact, true);
+    const updatedForced = await updateDvdItem(createdForced.id, {
+      ...makeMovieInput({ title_fr: 'Forced Exact Film', is_exact: false }),
+    });
+    assert.equal(updatedForced.is_exact, true);
 
     // Reverting manually -> clean again
     const reverted = { ...{ ...base, year: 2011 }, year: 2010 };
@@ -1474,6 +1519,7 @@ describe('DVD localStorage dataStore (dvd_local_db_v1) & domain logic', () => {
     assert.deepEqual(prefill.genres, ['Biopic', 'Drame']);
     assert.equal(prefill.duration_min, 180);
     assert.deepEqual(prefill.languages, ['Anglais', 'Français']);
+    assert.equal(prefill.is_exact, true);
     assert.equal(prefill.note, 'Anniversaire');
 
     // Search & sort wishlist items (add 2nd item with no year)
@@ -1547,6 +1593,30 @@ describe('DVD localStorage dataStore (dvd_local_db_v1) & domain logic', () => {
       }).map((w) => w.title_fr),
       ['Blade Runner', 'Oppenheimer'],
     );
+
+    // Anti-spoiler hidePurchased:
+    // - For m2 (NOT the requester of bought "Oppenheimer"), hidePurchased hides "Oppenheimer"
+    assert.deepEqual(
+      filterAndSortWishlistItems(allWishes, {
+        query: '',
+        memberId: 'all',
+        sortBy: 'newest',
+        hidePurchased: true,
+        activeMemberId: m2.id,
+      }).map((w) => w.title_fr),
+      ['Blade Runner'],
+    );
+    // - For m1 (IS the requester of bought "Oppenheimer"), hidePurchased MUST STILL show it
+    assert.deepEqual(
+      filterAndSortWishlistItems(allWishes, {
+        query: '',
+        memberId: 'all',
+        sortBy: 'newest',
+        hidePurchased: true,
+        activeMemberId: m1.id,
+      }).map((w) => w.title_fr),
+      ['Blade Runner', 'Oppenheimer'],
+    );
     assert.deepEqual(
       filterAndSortWishlistItems(allWishes, {
         query: '',
@@ -1588,5 +1658,666 @@ describe('DVD localStorage dataStore (dvd_local_db_v1) & domain logic', () => {
     assert.deepEqual(legacySnap.dvd_wishlist[0].genres, []);
     assert.equal(legacySnap.dvd_wishlist[0].duration_min, null);
     assert.deepEqual(legacySnap.dvd_wishlist[0].languages, []);
+  });
+
+  it('defaults collection filter to physical and switches ownership cleanly while preserving dvd_watches', async () => {
+    // 1. Default filter is physical and does NOT count as active filter
+    const defaults = createDefaultCollectionFilters();
+    assert.equal(defaults.ownershipType, 'physical');
+    assert.equal(hasActiveCollectionFilters(defaults), false);
+    assert.equal(
+      hasActiveCollectionFilters({ ...defaults, ownershipType: 'all' }),
+      true,
+    );
+    assert.equal(
+      hasActiveCollectionFilters({
+        ...defaults,
+        ownershipType: 'streaming_only',
+      }),
+      true,
+    );
+
+    const snap0 = await getDvdSnapshot();
+    const [m1] = snap0.members;
+    const salon = await createDvdLocation({ name: 'Salon', shelf_count: 3 });
+
+    // 2. Streaming -> Physical clears source_note, sets on_shelf, keeps watches
+    const streamMovie = await createDvdItem(
+      makeMovieInput({
+        title_fr: 'Roma',
+        ownership_type: 'streaming_only',
+        source_note: 'Netflix',
+        location_id: null,
+        shelf_level: null,
+      }),
+    );
+    await logDvdWatches({
+      item_id: streamMovie.id,
+      season_id: null,
+      episode_number: null,
+      member_ids: [m1.id],
+      active_member_id: m1.id,
+      watched_date: '2026-12-10',
+      rating: 5,
+      comment: 'Magnifique',
+    });
+
+    await updateDvdItemOwnership(streamMovie.id, {
+      ownership_type: 'physical',
+      source_note: null,
+    });
+    let snap = await getDvdSnapshot();
+    const romaNow = snap.items.find((it) => it.id === streamMovie.id)!;
+    assert.equal(romaNow.ownership_type, 'physical');
+    assert.equal(romaNow.source_note, null);
+    assert.equal(romaNow.presence_status, 'on_shelf');
+    assert.equal(romaNow.watches.length, 1);
+    assert.equal(romaNow.watches[0].rating, 5);
+    assert.equal(romaNow.watches[0].comment, 'Magnifique');
+    assert.equal(hasPhysicalDataToResetOnStreamingSwitch(romaNow), false);
+
+    // 3. Physical -> Streaming resets item location/loan AND all season overrides, keeps watches
+    const series = await createDvdItem(
+      makeMovieInput({
+        media_type: 'series',
+        title_fr: 'Andor',
+        ownership_type: 'physical',
+        location_id: salon.id,
+        shelf_level: 2,
+        presence_status: 'loaned',
+        loaned_to: 'Julie',
+        loaned_at: '2026-12-01',
+        seasons: [
+          {
+            season_number: 1,
+            episode_count: 12,
+            year: 2022,
+            location_id: salon.id,
+            shelf_level: 3,
+            presence_status: 'missing',
+            loaned_to: null,
+            loaned_at: null,
+          },
+          {
+            season_number: 2,
+            episode_count: 12,
+            year: 2025,
+          },
+        ],
+      }),
+    );
+    await logDvdWatches({
+      item_id: series.id,
+      season_id: series.seasons[0].id,
+      episode_number: 1,
+      member_ids: [m1.id],
+      active_member_id: m1.id,
+      watched_date: '2026-12-12',
+      rating: 5,
+      comment: 'Excellent pilote',
+    });
+
+    snap = await getDvdSnapshot();
+    const andorBefore = snap.items.find((it) => it.id === series.id)!;
+    assert.equal(hasPhysicalDataToResetOnStreamingSwitch(andorBefore), true);
+
+    await updateDvdItemOwnership(series.id, {
+      ownership_type: 'streaming_only',
+      source_note: 'Disney+',
+      reset_seasons_presence: true,
+    });
+
+    snap = await getDvdSnapshot();
+    const andorAfter = snap.items.find((it) => it.id === series.id)!;
+    assert.equal(andorAfter.ownership_type, 'streaming_only');
+    assert.equal(andorAfter.source_note, 'Disney+');
+    assert.equal(andorAfter.location_id, null);
+    assert.equal(andorAfter.shelf_level, null);
+    assert.equal(andorAfter.presence_status, 'on_shelf');
+    assert.equal(andorAfter.loaned_to, null);
+    assert.equal(andorAfter.loaned_at, null);
+    for (const s of andorAfter.seasons) {
+      assert.equal(s.location_id, null);
+      assert.equal(s.shelf_level, null);
+      assert.equal(s.presence_status, null);
+      assert.equal(s.loaned_to, null);
+      assert.equal(s.loaned_at, null);
+    }
+    // Watch history remains intact
+    assert.equal(andorAfter.watches.length, 1);
+    assert.equal(andorAfter.watches[0].comment, 'Excellent pilote');
+    assert.equal(hasPhysicalDataToResetOnStreamingSwitch(andorAfter), false);
+
+    // Updating physical location with preserve_presence: true keeps loaned status intact
+    const loanedFilm = await createDvdItem(
+      makeMovieInput({
+        title_fr: 'Film Prêté',
+        ownership_type: 'physical',
+        location_id: salon.id,
+        shelf_level: 1,
+        presence_status: 'loaned',
+        loaned_to: 'Lucas',
+        loaned_at: '2026-12-01',
+      }),
+    );
+    const relocated = await updateDvdItemOwnership(loanedFilm.id, {
+      ownership_type: 'physical',
+      source_note: null,
+      location_id: salon.id,
+      shelf_level: 2,
+      preserve_presence: true,
+    });
+    assert.equal(relocated.location_id, salon.id);
+    assert.equal(relocated.shelf_level, 2);
+    assert.equal(relocated.presence_status, 'loaned');
+    assert.equal(relocated.loaned_to, 'Lucas');
+
+    // Switching streaming -> physical sets location_id/shelf_level and resets to on_shelf
+    const backToPhys = await updateDvdItemOwnership(series.id, {
+      ownership_type: 'physical',
+      source_note: null,
+      location_id: salon.id,
+      shelf_level: 1,
+    });
+    assert.equal(backToPhys.ownership_type, 'physical');
+    assert.equal(backToPhys.source_note, null);
+    assert.equal(backToPhys.location_id, salon.id);
+    assert.equal(backToPhys.shelf_level, 1);
+    assert.equal(backToPhys.presence_status, 'on_shelf');
+  });
+
+  it('persists last physical location and applies visual picker auto-preselection rules', async () => {
+    const salon = await createDvdRoom({ name: 'Salon' });
+    const bureau = await createDvdRoom({ name: 'Bureau' });
+    const shelfA = await createDvdLocation({
+      name: 'Billy A',
+      room_id: salon.id,
+      shelf_count: 3,
+    });
+    const shelfB = await createDvdLocation({
+      name: 'Billy B',
+      room_id: salon.id,
+      shelf_count: 1,
+    });
+    const shelfC = await createDvdLocation({
+      name: 'Petite étagère',
+      room_id: bureau.id,
+      shelf_count: 1,
+    });
+    const unassigned = await createDvdLocation({
+      name: 'Carton',
+      room_id: null,
+      shelf_count: 2,
+    });
+
+    const rooms = [salon, bureau];
+    const locations = [shelfA, shelfB, shelfC, unassigned];
+
+    // None clears location and level
+    assert.deepEqual(selectRoomForLocationPicker(LOCATION_PICKER_NONE, locations), {
+      location_id: null,
+      shelf_level: null,
+    });
+
+    // Room with 2 shelves does not guess which shelf
+    assert.deepEqual(selectRoomForLocationPicker(salon.id, locations), {
+      location_id: null,
+      shelf_level: null,
+    });
+
+    // Room with 1 shelf auto-selects it AND level 1 when shelf_count === 1
+    assert.deepEqual(selectRoomForLocationPicker(bureau.id, locations), {
+      location_id: shelfC.id,
+      shelf_level: 1,
+    });
+
+    // Unassigned room group with 1 shelf auto-selects shelf, leaves level null when shelf_count > 1
+    assert.deepEqual(
+      selectRoomForLocationPicker(LOCATION_PICKER_UNASSIGNED, locations),
+      {
+        location_id: unassigned.id,
+        shelf_level: null,
+      },
+    );
+
+    // Direct shelf selection
+    assert.deepEqual(selectShelfForLocationPicker(shelfA), {
+      location_id: shelfA.id,
+      shelf_level: null,
+    });
+    assert.deepEqual(selectShelfForLocationPicker(shelfB), {
+      location_id: shelfB.id,
+      shelf_level: 1,
+    });
+
+    // Save & restore valid last location
+    saveLastDvdLocation({
+      room_id: salon.id,
+      location_id: shelfA.id,
+      shelf_level: 2,
+    });
+    assert.deepEqual(readLastDvdLocation(), {
+      room_id: salon.id,
+      location_id: shelfA.id,
+      shelf_level: 2,
+    });
+    assert.deepEqual(
+      resolveInitialPhysicalLocation(readLastDvdLocation(), rooms, locations),
+      { location_id: shelfA.id, shelf_level: 2 },
+    );
+
+    // Out-of-range shelf_level falls back cleanly (null for multi-shelf, 1 for single-shelf)
+    assert.deepEqual(
+      resolveInitialPhysicalLocation(
+        { room_id: salon.id, location_id: shelfA.id, shelf_level: 99 },
+        rooms,
+        locations,
+      ),
+      { location_id: shelfA.id, shelf_level: null },
+    );
+
+    // Deleted shelf in a room with 1 remaining shelf auto-selects that shelf
+    assert.deepEqual(
+      resolveInitialPhysicalLocation(
+        { room_id: bureau.id, location_id: 'deleted-id', shelf_level: 2 },
+        rooms,
+        locations,
+      ),
+      { location_id: shelfC.id, shelf_level: 1 },
+    );
+
+    // Deleted room and shelf falls back to first available location cleanly
+    assert.deepEqual(
+      resolveInitialPhysicalLocation(
+        { room_id: 'gone-room', location_id: 'gone-loc', shelf_level: 3 },
+        rooms,
+        locations,
+      ),
+      { location_id: shelfA.id, shelf_level: null },
+    );
+  });
+
+  it('sorts collection items with all 7 sort modes, bottom-anchors missing values, tie-breaks by title_fr, and persists sort mode', () => {
+    const makeItem = (
+      id: string,
+      title_fr: string,
+      year: number | null,
+      created_at: string,
+      ratings: number[],
+    ): DvdItemWithDetails => ({
+      id,
+      media_type: 'movie',
+      ownership_type: 'physical',
+      source_note: null,
+      title_fr,
+      title_original: null,
+      year,
+      duration_min: 100,
+      director: null,
+      cast_members: [],
+      genres: [],
+      languages: [],
+      synopsis: null,
+      poster_url: null,
+      tmdb_id: null,
+      format: 'DVD',
+      barcode: null,
+      location_id: null,
+      shelf_level: null,
+      shelf_order: null,
+      presence_status: 'on_shelf',
+      loaned_to: null,
+      loaned_at: null,
+      owner_member_ids: [],
+      is_exact: true,
+      note: null,
+      created_at,
+      updated_at: created_at,
+      seasons: [],
+      watches: ratings.map((rating, idx) => ({
+        id: `w-${id}-${idx}`,
+        item_id: id,
+        season_id: null,
+        episode_number: null,
+        member_id: `m-${idx}`,
+        watched_date: '2026-01-01',
+        rating,
+        comment: null,
+        logged_by_member_id: `m-${idx}`,
+        review_prompt_dismissed: false,
+        created_at,
+      })),
+    });
+
+    const items: DvdItemWithDetails[] = [
+      makeItem('1', 'Zorro', 2020, '2026-01-02T10:00:00.000Z', [5]),
+      makeItem('2', 'Avatar', 2010, '2026-01-03T10:00:00.000Z', [3]),
+      makeItem('3', 'Écume', 2020, '2026-01-02T10:00:00.000Z', [3]),
+      makeItem('4', 'Amélie', null, '2026-01-01T10:00:00.000Z', []),
+      makeItem('5', 'Batman', null, '2026-01-04T10:00:00.000Z', [5]),
+      makeItem('6', 'César', 2005, '2026-01-03T10:00:00.000Z', []),
+    ];
+
+    const titlesBy = (sortBy: ReturnType<typeof createDefaultCollectionFilters>['sortBy']) =>
+      filterDvdItems(
+        items,
+        { ...createDefaultCollectionFilters(), sortBy },
+        'm-0',
+      ).map((i) => i.title_fr);
+
+    // 1. title_asc (French collation: Amélie, Avatar, Batman, César, Écume, Zorro)
+    assert.deepEqual(titlesBy('title_asc'), [
+      'Amélie',
+      'Avatar',
+      'Batman',
+      'César',
+      'Écume',
+      'Zorro',
+    ]);
+
+    // 2. rating_desc (tie-break by title_fr, unrated last)
+    assert.deepEqual(titlesBy('rating_desc'), [
+      'Batman',
+      'Zorro',
+      'Avatar',
+      'Écume',
+      'Amélie',
+      'César',
+    ]);
+
+    // 3. rating_asc (tie-break by title_fr, unrated ALSO last)
+    assert.deepEqual(titlesBy('rating_asc'), [
+      'Avatar',
+      'Écume',
+      'Batman',
+      'Zorro',
+      'Amélie',
+      'César',
+    ]);
+
+    // 4. year_desc (tie-break by title_fr, missing year last)
+    assert.deepEqual(titlesBy('year_desc'), [
+      'Écume',
+      'Zorro',
+      'Avatar',
+      'César',
+      'Amélie',
+      'Batman',
+    ]);
+
+    // 5. year_asc (tie-break by title_fr, missing year ALSO last)
+    assert.deepEqual(titlesBy('year_asc'), [
+      'César',
+      'Avatar',
+      'Écume',
+      'Zorro',
+      'Amélie',
+      'Batman',
+    ]);
+
+    // 6. created_desc (newest first, tie-break by title_fr)
+    assert.deepEqual(titlesBy('created_desc'), [
+      'Batman',
+      'Avatar',
+      'César',
+      'Écume',
+      'Zorro',
+      'Amélie',
+    ]);
+
+    // 7. created_asc (oldest first, tie-break by title_fr)
+    assert.deepEqual(titlesBy('created_asc'), [
+      'Amélie',
+      'Écume',
+      'Zorro',
+      'Avatar',
+      'César',
+      'Batman',
+    ]);
+
+    // Persistence in localStorage
+    assert.equal(readCollectionSortMode(), 'title_asc');
+    saveCollectionSortMode('created_desc');
+    assert.equal(
+      window.localStorage.getItem(DVD_STORAGE_KEYS.collectionSortMode),
+      'created_desc',
+    );
+    assert.equal(readCollectionSortMode(), 'created_desc');
+
+    // Invalid stored value falls back to title_asc
+    window.localStorage.setItem(DVD_STORAGE_KEYS.collectionSortMode, 'invalid_sort');
+    assert.equal(readCollectionSortMode(), 'title_asc');
+  });
+
+  it('computes physical collection stats for multi-owners without double counting grand total, filters multi-owner items and seasons, prefills transfer owner array, and converts legacy owner_member_id backups', async () => {
+    const members: DvdMember[] = [
+      { id: 'm1', name: 'Alice', color: '#f59e0b', created_at: '2026-01-01T00:00:00Z' },
+      { id: 'm2', name: 'Bob', color: '#38bdf8', created_at: '2026-01-01T00:00:00Z' },
+    ];
+
+    const makeItem = (
+      id: string,
+      title_fr: string,
+      media_type: 'movie' | 'series',
+      ownership_type: 'physical' | 'streaming_only',
+      owner_member_ids: string[],
+      seasons: DvdSeason[] = [],
+    ): DvdItemWithDetails => ({
+      id,
+      media_type,
+      ownership_type,
+      source_note: ownership_type === 'streaming_only' ? 'Netflix' : null,
+      title_fr,
+      title_original: null,
+      year: 2022,
+      duration_min: 100,
+      director: null,
+      cast_members: [],
+      genres: [],
+      languages: [],
+      synopsis: null,
+      poster_url: null,
+      tmdb_id: null,
+      format: ownership_type === 'streaming_only' ? 'Numérique' : 'DVD',
+      barcode: null,
+      location_id: null,
+      shelf_level: null,
+      shelf_order: null,
+      presence_status: 'on_shelf',
+      loaned_to: null,
+      loaned_at: null,
+      owner_member_ids,
+      is_exact: true,
+      note: null,
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+      seasons,
+      watches: [],
+    });
+
+    const makeSeason = (
+      id: string,
+      item_id: string,
+      season_number: number,
+      owner_member_ids: string[],
+    ): DvdSeason => ({
+      id,
+      item_id,
+      season_number,
+      episode_count: 10,
+      year: 2022,
+      poster_url: null,
+      location_id: null,
+      shelf_level: null,
+      presence_status: null,
+      loaned_to: null,
+      loaned_at: null,
+      owner_member_ids,
+    });
+
+    // Series 1: main owner ['m1']; S1 co-owned ['m1', 'm2'], S2 [] (inherits ['m1']), S3 ['m2']
+    const s1 = makeSeason('s1', 'ser1', 1, ['m1', 'm2']);
+    const s2 = makeSeason('s2', 'ser1', 2, []);
+    const s3 = makeSeason('s3', 'ser1', 3, ['m2']);
+    const seriesSplit = makeItem('ser1', 'Série Partagée', 'series', 'physical', ['m1'], [
+      s1,
+      s2,
+      s3,
+    ]);
+    // Series 2: physical, no seasons -> counts as 1 on Bob
+    const seriesEmpty = makeItem('ser2', 'Mini-série Bob', 'series', 'physical', ['m2'], []);
+    // Series 3: streaming -> MUST be ignored in stats
+    const sStream = makeSeason('s4', 'ser3', 1, ['m1', 'm2']);
+    const seriesStreaming = makeItem(
+      'ser3',
+      'Série Streaming',
+      'series',
+      'streaming_only',
+      ['m1'],
+      [sStream],
+    );
+
+    const items: DvdItemWithDetails[] = [
+      makeItem('mov1', 'Film Alice', 'movie', 'physical', ['m1']),
+      makeItem('movCo', 'Film Commun A+B', 'movie', 'physical', ['m1', 'm2']),
+      makeItem('mov2', 'Film Famille', 'movie', 'physical', []),
+      makeItem('mov3', 'Film Streaming', 'movie', 'streaming_only', ['m1']),
+      seriesSplit,
+      seriesEmpty,
+      seriesStreaming,
+    ];
+    const allSeasons = items.flatMap((it) => it.seasons);
+
+    const stats = computeMemberCollectionStats(items, allSeasons, members);
+    const alice = stats.members.find((r) => r.memberId === 'm1')!;
+    const bob = stats.members.find((r) => r.memberId === 'm2')!;
+
+    assert.deepEqual(alice, {
+      memberId: 'm1',
+      name: 'Alice',
+      color: '#f59e0b',
+      movies: 2, // Film Alice + Film Commun A+B
+      series: 2, // S1 (co-owned) + S2 (inherited)
+      total: 4,
+    });
+    assert.deepEqual(bob, {
+      memberId: 'm2',
+      name: 'Bob',
+      color: '#38bdf8',
+      movies: 1, // Film Commun A+B
+      series: 3, // S1 (co-owned) + S3 + Mini-série Bob
+      total: 4,
+    });
+    assert.deepEqual(stats.family, {
+      memberId: null,
+      name: 'Famille / Commun',
+      color: null,
+      movies: 1, // Film Famille
+      series: 0,
+      total: 1,
+    });
+    // Grand total counts each physical unit ONCE (no double counting)
+    assert.deepEqual(stats.total, {
+      movies: 3, // mov1, movCo, mov2
+      series: 4, // s1, s2, s3, ser2
+      total: 7,
+    });
+    assert.equal(stats.hasSharedOwnership, true);
+
+    // Owner filter includes co-owned movies and series matching item or any season
+    const bobItems = filterDvdItems(
+      items,
+      { ...createDefaultCollectionFilters(), ownerFilter: 'm2' },
+      'm1',
+    );
+    assert.deepEqual(
+      bobItems.map((i) => i.title_fr),
+      ['Film Commun A+B', 'Mini-série Bob', 'Série Partagée'],
+    );
+
+    const aliceItems = filterDvdItems(
+      items,
+      { ...createDefaultCollectionFilters(), ownerFilter: 'm1' },
+      'm1',
+    );
+    assert.deepEqual(
+      aliceItems.map((i) => i.title_fr),
+      ['Film Alice', 'Film Commun A+B', 'Série Partagée'],
+    );
+
+    const familyItems = filterDvdItems(
+      items,
+      {
+        ...createDefaultCollectionFilters(),
+        ownerFilter: DVD_OWNER_FILTER_FAMILY,
+      },
+      'm1',
+    );
+    assert.deepEqual(
+      familyItems.map((i) => i.title_fr),
+      ['Film Famille'],
+    );
+
+    // Wishlist transfer prefills owner_member_ids with [added_by_member_id]
+    const wish = await addWishlistItem({
+      title_fr: 'Souhait Bob',
+      title_original: null,
+      media_type: 'movie',
+      year: 2024,
+      director: null,
+      cast_members: [],
+      genres: [],
+      duration_min: 120,
+      languages: ['Français'],
+      poster_url: null,
+      synopsis: null,
+      format_wanted: 'Blu-ray',
+      priority: 'high',
+      added_by_member_id: 'm2',
+      note: null,
+    });
+    assert.deepEqual(wishlistItemToDvdPrefill(wish).owner_member_ids, ['m2']);
+
+    // Editing added_by_member_id to match purchased_by_member_id succeeds without leaking spoiler
+    await toggleWishlistPurchased(wish.id, 'm1', true);
+    const updatedWish = await updateWishlistItem(wish.id, {
+      added_by_member_id: 'm1',
+    });
+    assert.equal(updatedWish.added_by_member_id, 'm1');
+    assert.equal(updatedWish.is_purchased, true);
+    assert.deepEqual(getWishlistItemVisibility(updatedWish, 'm1'), {
+      canSeePurchaseState: false,
+      showAsPurchased: false,
+      visiblePurchasedByMemberId: null,
+    });
+    // Another member can still reset the purchase state
+    const resetWish = await toggleWishlistPurchased(wish.id, 'm2', false);
+    assert.equal(resetWish.is_purchased, false);
+    assert.equal(resetWish.purchased_by_member_id, null);
+
+    // Legacy backup import with single owner_member_id auto-converts to owner_member_ids
+    const backup = await exportDvdData();
+    const legacyPayload = {
+      ...backup,
+      dvd_members: members,
+      dvd_items: [
+        {
+          ...makeItem('legacy-ser', 'Ancienne Série', 'series', 'physical', []),
+          owner_member_ids: undefined,
+          owner_member_id: 'm1',
+        },
+      ],
+      dvd_seasons: [
+        {
+          ...makeSeason('legacy-s1', 'legacy-ser', 1, []),
+          owner_member_ids: undefined,
+          owner_member_id: 'm2',
+        },
+      ],
+      dvd_watches: [],
+    };
+    const validated = validateDvdBackupPayload(legacyPayload);
+    assert.deepEqual(validated.dvd_items[0].owner_member_ids, ['m1']);
+    assert.deepEqual(validated.dvd_seasons[0].owner_member_ids, ['m2']);
   });
 });

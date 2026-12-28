@@ -44,14 +44,14 @@ export function QuestHistoryTab({
   return (
     <div className="space-y-4">
       {/* Résumé */}
-      <section className="rounded-3xl border border-[#27272a] bg-[#121216] p-4">
-        <h2 className="text-sm font-bold text-white">Historique de la Quête</h2>
-        <p className="mt-1 text-xs text-zinc-400">
-          <strong className="text-[#10b981]">{countedDays}</strong> jours comptés ·{' '}
-          <strong className="text-zinc-300">{emptyDays}</strong> jours vides ·{' '}
-          <strong className="text-[#f97316]">{ignoredDays}</strong> jours ignorés
+      <section className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-4">
+        <h2 className="text-sm font-bold text-[var(--text-primary)]">Historique de la Quête</h2>
+        <p className="mt-1 text-xs text-[var(--text-secondary)]">
+          <strong className="text-emerald-700 dark:text-[#10b981]">{countedDays}</strong> jours comptés ·{' '}
+          <strong className="text-zinc-700 dark:text-zinc-300">{emptyDays}</strong> jours vides ·{' '}
+          <strong className="text-orange-600 dark:text-[#f97316]">{ignoredDays}</strong> jours ignorés
         </p>
-        <p className="mt-1 text-[10px] text-zinc-500">
+        <p className="mt-1 text-[10px] text-[var(--text-muted)]">
           Les jours sans repas (vides) ou ignorés manuellement comptent pour 0 kcal
           et sont exclus de la moyenne.
         </p>
@@ -71,41 +71,41 @@ export function QuestHistoryTab({
                 isIgnored
                   ? 'border-[#f97316]/35 bg-[#f97316]/5 opacity-85'
                   : isEmpty
-                    ? 'border-[#27272a] bg-[#121216]/70'
-                    : 'border-[#27272a] bg-[#121216]'
+                    ? 'border-[var(--border-subtle)] bg-white/80 dark:bg-[#121216]/70'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-card)]'
               }`}
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-bold capitalize text-white">
+                    <span className="text-xs font-bold capitalize text-[var(--text-primary)]">
                       {formatFrenchShortDate(day.local_date)}
                     </span>
-                    <span className="text-[10px] text-zinc-500">
+                    <span className="text-[10px] text-[var(--text-muted)]">
                       {day.local_date}
                     </span>
                     {isIgnored && (
-                      <span className="rounded-full bg-[#f97316]/20 px-2 py-0.5 text-[9px] font-bold text-[#fb923c]">
+                      <span className="rounded-full bg-[#f97316]/20 px-2 py-0.5 text-[9px] font-bold text-orange-700 dark:text-[#fb923c]">
                         Ignoré
                       </span>
                     )}
                     {isEmpty && (
-                      <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[9px] font-semibold text-zinc-400">
+                      <span className="rounded-full bg-zinc-200 dark:bg-zinc-800 px-2 py-0.5 text-[9px] font-semibold text-[var(--text-secondary)]">
                         Vide (0 kcal)
                       </span>
                     )}
                     {day.has_estimation && (
-                      <span className="rounded-full bg-[#9333ea]/25 px-2 py-0.5 text-[9px] font-semibold text-purple-300">
+                      <span className="rounded-full bg-purple-500/15 dark:bg-[#9333ea]/25 px-2 py-0.5 text-[9px] font-semibold text-purple-700 dark:text-purple-300">
                         Estimation
                       </span>
                     )}
                   </div>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[10px] text-zinc-400">
+                  <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[10px] text-[var(--text-secondary)]">
                     <span>
                       {day.meal_count} repas
                     </span>
                     {day.weight_kg !== null && (
-                      <span className="inline-flex items-center gap-0.5 font-semibold text-[#38bdf8]">
+                      <span className="inline-flex items-center gap-0.5 font-semibold text-sky-700 dark:text-[#38bdf8]">
                         <Scale className="h-3 w-3" />
                         {formatNumber(day.weight_kg, 1)} kg
                       </span>
@@ -118,8 +118,8 @@ export function QuestHistoryTab({
                   onClick={() => handleToggle(day)}
                   className={`inline-flex shrink-0 items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[10px] font-bold transition ${
                     isIgnored
-                      ? 'border-[#10b981]/50 bg-[#10b981]/15 text-[#10b981]'
-                      : 'border-[#27272a] bg-zinc-950 text-zinc-300 hover:border-[#f97316]/50 hover:text-[#f97316]'
+                      ? 'border-[#10b981]/50 bg-[#10b981]/15 text-emerald-700 dark:text-[#10b981]'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-zinc-700 dark:text-zinc-300 hover:border-[#f97316]/50 hover:text-orange-600 dark:text-[#f97316]'
                   }`}
                 >
                   {isIgnored ? (
@@ -134,33 +134,33 @@ export function QuestHistoryTab({
                 </button>
               </div>
 
-              <div className="grid grid-cols-4 gap-1.5 rounded-2xl bg-zinc-950/70 p-2 text-center text-[10px] tabular-nums">
+              <div className="grid grid-cols-4 gap-1.5 rounded-2xl bg-[var(--bg-surface)] p-2 text-center text-[10px] tabular-nums">
                 <div>
-                  <div className="text-zinc-500">Socle</div>
-                  <div className="font-semibold text-zinc-300">
+                  <div className="text-[var(--text-muted)]">Socle</div>
+                  <div className="font-semibold text-zinc-700 dark:text-zinc-300">
                     {formatNumber(day.baseline_calories, 0)}
                   </div>
                   {day.weight_used_kg !== null && (
-                    <div className="text-[9px] text-zinc-500">
+                    <div className="text-[9px] text-[var(--text-muted)]">
                       {formatNumber(day.weight_used_kg, 1)} kg
                     </div>
                   )}
                 </div>
                 <div>
-                  <div className="text-zinc-500">Ingéré</div>
-                  <div className="font-semibold text-[#10b981]">
+                  <div className="text-[var(--text-muted)]">Ingéré</div>
+                  <div className="font-semibold text-emerald-700 dark:text-[#10b981]">
                     {formatNumber(day.ingested_calories, 0)}
                   </div>
                 </div>
                 <div>
-                  <div className="text-zinc-500">Déficit</div>
+                  <div className="text-[var(--text-muted)]">Déficit</div>
                   <div
                     className={`font-bold ${
                       !isCounted
-                        ? 'text-zinc-500'
+                        ? 'text-[var(--text-muted)]'
                         : day.deficit_kcal >= 0
-                          ? 'text-[#22d3ee]'
-                          : 'text-red-400'
+                          ? 'text-cyan-700 dark:text-[#22d3ee]'
+                          : 'text-red-600 dark:text-red-400'
                     }`}
                   >
                     {isCounted
@@ -169,8 +169,8 @@ export function QuestHistoryTab({
                   </div>
                 </div>
                 <div>
-                  <div className="text-zinc-500">Cumul</div>
-                  <div className="font-semibold text-white">
+                  <div className="text-[var(--text-muted)]">Cumul</div>
+                  <div className="font-semibold text-[var(--text-primary)]">
                     {day.cumulative_deficit_kcal >= 0 ? '+' : ''}
                     {formatNumber(day.cumulative_deficit_kcal, 0)}
                   </div>
@@ -184,7 +184,7 @@ export function QuestHistoryTab({
                     setEditingDate(day.local_date);
                     setReasonDraft(day.reason ?? '');
                   }}
-                  className="text-[11px] italic text-amber-300/80 hover:underline"
+                  className="text-[11px] italic text-amber-700 dark:text-amber-300/80 hover:underline"
                 >
                   Raison : {day.reason}
                 </button>
@@ -197,7 +197,7 @@ export function QuestHistoryTab({
                     value={reasonDraft}
                     onChange={(e) => setReasonDraft(e.target.value)}
                     placeholder="Note / raison optionnelle (ex. oubli saisie)"
-                    className="flex-1 rounded-xl border border-[#27272a] bg-zinc-950 px-3 py-1.5 text-[11px] text-white placeholder-zinc-500 outline-none focus:border-[#f97316]"
+                    className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-[11px] text-[var(--text-primary)] placeholder-zinc-400 dark:placeholder-zinc-500 outline-none focus:border-[#f97316]"
                   />
                   <button
                     type="button"

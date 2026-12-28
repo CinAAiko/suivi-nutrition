@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from 'next';
 import { Inter } from 'next/font/google';
 import { PinGate } from '@/components/PinGate';
+import { ThemeProvider } from '@/components/ThemeProvider';
+import { THEME_INIT_SCRIPT } from '@/lib/theme';
 import './globals.css';
 
 const inter = Inter({ subsets: ['latin'], display: 'swap' });
@@ -32,9 +34,16 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="fr" className="dark">
-      <body className={`${inter.className} min-h-screen bg-[#09090b] text-zinc-100`}>
-        <PinGate>{children}</PinGate>
+    <html lang="fr" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
+      <body
+        className={`${inter.className} min-h-screen bg-[var(--bg-app)] text-[var(--text-primary)]`}
+      >
+        <ThemeProvider>
+          <PinGate>{children}</PinGate>
+        </ThemeProvider>
       </body>
     </html>
   );

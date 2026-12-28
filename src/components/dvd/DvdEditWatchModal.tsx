@@ -97,23 +97,23 @@ export function DvdEditWatchModal({
           if (e.target === e.currentTarget) guard.requestClose();
         }}
       >
-        <div className="flex h-[100dvh] w-full flex-col overflow-hidden rounded-none border-0 bg-[#0e0e12] shadow-2xl sm:h-auto sm:max-h-[90vh] sm:max-w-md sm:rounded-3xl sm:border sm:border-[#27272a]">
+        <div className="flex h-[100dvh] w-full flex-col overflow-hidden rounded-none border-0 bg-[var(--bg-card)] shadow-2xl sm:h-auto sm:max-h-[90vh] sm:max-w-md sm:rounded-3xl sm:border sm:border-[var(--border-subtle)]">
           {/* Header sticky */}
-          <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-[#27272a] bg-[#0e0e12] px-4 py-3.5 safe-pt sm:pt-3.5">
+          <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-3.5 safe-pt sm:pt-3.5">
             <div className="min-w-0">
-              <h2 className="text-base font-bold text-white">
+              <h2 className="text-base font-bold text-[var(--text-primary)]">
                 Modifier le visionnage
               </h2>
-              <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-zinc-400">
+              <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-secondary)]">
                 <span
                   className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
                   style={{ backgroundColor: member?.color ?? '#f59e0b' }}
                 />
-                <strong className="text-zinc-200">
+                <strong className="text-zinc-800 dark:text-zinc-200">
                   {member?.name ?? 'Membre'}
                 </strong>
                 <span>·</span>
-                <span className="truncate text-amber-300">
+                <span className="truncate text-amber-700 dark:text-amber-300">
                   {title}
                   {subtitle ? ` (${subtitle})` : ''}
                 </span>
@@ -123,7 +123,7 @@ export function DvdEditWatchModal({
               type="button"
               onClick={guard.requestClose}
               aria-label="Fermer"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#27272a] bg-[#121216] text-zinc-400 hover:text-white"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             >
               <X className="h-4 w-4" />
             </button>
@@ -138,11 +138,11 @@ export function DvdEditWatchModal({
             {/* Date */}
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                   <Calendar className="h-3.5 w-3.5" />
                   Date
                 </label>
-                <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-zinc-300">
+                <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">
                   <input
                     type="checkbox"
                     checked={formValue.unknown_date}
@@ -167,7 +167,7 @@ export function DvdEditWatchModal({
                       watched_date: e.target.value || null,
                     })
                   }
-                  className="w-full rounded-2xl border border-[#27272a] bg-zinc-950 px-3 py-2.5 text-[16px] text-white focus:border-[#f59e0b] focus:outline-none"
+                  className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5 text-[16px] text-[var(--text-primary)] focus:border-[#f59e0b] focus:outline-none"
                 />
               )}
             </div>
@@ -175,14 +175,14 @@ export function DvdEditWatchModal({
             {/* Note */}
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                   Note (1 à 5 ★)
                 </p>
                 {formValue.rating !== null && (
                   <button
                     type="button"
                     onClick={() => setFormValue({ ...formValue, rating: null })}
-                    className="text-[11px] font-medium text-zinc-400 hover:text-zinc-200"
+                    className="text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   >
                     Effacer
                   </button>
@@ -197,7 +197,7 @@ export function DvdEditWatchModal({
 
             {/* Commentaire */}
             <div className="space-y-2">
-              <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                 Commentaire
               </label>
               <textarea
@@ -207,18 +207,18 @@ export function DvdEditWatchModal({
                   setFormValue({ ...formValue, comment: e.target.value })
                 }
                 placeholder="Un mot sur ce visionnage…"
-                className="w-full rounded-2xl border border-[#27272a] bg-zinc-950 px-3 py-2.5 text-[16px] text-white placeholder:text-zinc-500 focus:border-[#f59e0b] focus:outline-none"
+                className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#f59e0b] focus:outline-none"
               />
             </div>
           </form>
 
           {/* Footer sticky */}
-          <div className="sticky bottom-0 z-10 border-t border-[#27272a] bg-[#0e0e12] px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] sm:pb-3">
+          <div className="sticky bottom-0 z-10 border-t border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] sm:pb-3">
             <div className="flex gap-2">
               <button
                 type="button"
                 onClick={guard.requestClose}
-                className="flex-1 rounded-2xl border border-[#27272a] bg-zinc-900 py-3 text-xs font-semibold text-zinc-200 hover:border-zinc-600"
+                className="flex-1 rounded-2xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 py-3 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:border-[var(--border-strong)]"
               >
                 Annuler
               </button>

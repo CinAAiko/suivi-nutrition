@@ -14,6 +14,7 @@ import {
 import { ChevronLeft } from 'lucide-react';
 import type { Profile, TrendsScale, TrendSeriesKey, WeightLog } from '@/types';
 import { resolveMacroTargetsForDate, type MacroBounds } from '@/lib/macroTargets';
+import { useTheme } from '@/components/ThemeProvider';
 import { formatNumber } from '@/lib/nutrition';
 import {
   buildMacroChartSeries,
@@ -53,6 +54,26 @@ export function MacrosWeightTrendsTab({
   canLoadOlder,
   onLoadOlder,
 }: MacrosWeightTrendsTabProps) {
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === 'dark';
+  const gridStroke = isDark ? '#27272a' : '#e4e4e7';
+  const leftTickColor = isDark ? '#a1a1aa' : '#52525b';
+  const xTickColor = isDark ? '#71717a' : '#52525b';
+  const rightTickColor = isDark ? '#d4d4d8' : '#3f3f46';
+  const cursorStroke = isDark ? '#52525b' : '#a1a1aa';
+  const weightLineColor = isDark ? '#f4f4f5' : '#18181b';
+  const weightActiveStroke = isDark ? '#09090b' : '#ffffff';
+  const weightActiveFill = isDark ? '#ffffff' : '#09090b';
+  const getSeriesColor = (key: TrendSeriesKey): string => {
+    if (!isDark) {
+      if (key === 'fat') return '#ca8a04';
+      if (key === 'carbs') return '#0891b2';
+      if (key === 'protein') return '#2563eb';
+      if (key === 'fiber') return '#15803d';
+    }
+    return TREND_MACRO_META[key].color;
+  };
+
   const [selectedMacros, setSelectedMacros] = useState<TrendSeriesKey[]>(['calories']);
   const [showWeight, setShowWeight] = useState<boolean>(true);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -173,7 +194,7 @@ export function MacrosWeightTrendsTab({
     <div className="space-y-4">
       {/* Scale Selector + Active Mode Badge */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="grid grid-cols-4 rounded-2xl border border-[#27272a] bg-[#121216] p-1">
+        <div className="grid grid-cols-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1">
           {SCALES.map((s) => (
             <button
               key={s}
@@ -182,7 +203,7 @@ export function MacrosWeightTrendsTab({
               className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
                 scale === s
                   ? 'bg-[#38bdf8] text-black shadow'
-                  : 'text-zinc-400 hover:text-white'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               {s}
@@ -190,7 +211,7 @@ export function MacrosWeightTrendsTab({
           ))}
         </div>
 
-        <span className="rounded-full border border-[#27272a] bg-[#121216] px-2.5 py-1 text-[10px] font-semibold text-[#38bdf8]">
+        <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1 text-[10px] font-semibold text-sky-700 dark:text-[#38bdf8]">
           {modeBadgeLabel}
         </span>
       </div>
@@ -199,6 +220,7 @@ export function MacrosWeightTrendsTab({
       <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
         {TREND_SERIES_ORDER.map((key) => {
           const meta = TREND_MACRO_META[key];
+          const seriesColor = getSeriesColor(key);
           const active = selectedMacros.includes(key);
           return (
             <button
@@ -207,13 +229,13 @@ export function MacrosWeightTrendsTab({
               onClick={() => toggleMacro(key)}
               className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-semibold transition ${
                 active
-                  ? 'text-white'
-                  : 'border-[#27272a] bg-[#121216] text-zinc-400 hover:text-zinc-200'
+                  ? 'text-[var(--text-primary)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
               style={
                 active
                   ? {
-                      borderColor: meta.color,
+                      borderColor: seriesColor,
                       backgroundColor: `${meta.color}22`,
                     }
                   : undefined
@@ -222,7 +244,7 @@ export function MacrosWeightTrendsTab({
               <span
                 className="h-2 w-2 rounded-full"
                 style={{
-                  backgroundColor: meta.color,
+                  backgroundColor: seriesColor,
                   opacity: active ? 1 : 0.45,
                 }}
               />
@@ -236,18 +258,18 @@ export function MacrosWeightTrendsTab({
           onClick={() => setShowWeight((prev) => !prev)}
           className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-semibold transition ${
             showWeight
-              ? 'border-zinc-200 bg-zinc-200/15 text-white'
-              : 'border-[#27272a] bg-[#121216] text-zinc-400 hover:text-zinc-200'
+              ? 'border-[var(--border-strong)] bg-zinc-100 dark:bg-zinc-900/10 text-[var(--text-primary)] dark:border-zinc-200 dark:bg-zinc-200/15'
+              : 'border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           }`}
         >
-          <span className="h-0.5 w-3 border-t-2 border-dashed border-zinc-100" />
+          <span className="h-0.5 w-3 border-t-2 border-dashed border-zinc-800 dark:border-zinc-100" />
           Poids (kg)
         </button>
       </div>
 
       {/* Scrollable Line Chart with fixed Left & Right Y-axes */}
-      <section className="space-y-2 rounded-3xl border border-[#27272a] bg-[#121216] p-3.5">
-        <div className="flex items-center justify-between gap-2 px-0.5 text-[10px] text-zinc-500">
+      <section className="space-y-2 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-3.5">
+        <div className="flex items-center justify-between gap-2 px-0.5 text-[10px] text-[var(--text-muted)]">
           <span>
             {series.mode === 'normalized'
               ? 'Bande verte : zone cible (80–120)'
@@ -258,7 +280,7 @@ export function MacrosWeightTrendsTab({
                   : 'Moyenne par jour valide'}
           </span>
           {loadingOlder ? (
-            <span className="text-[#38bdf8]">Chargement...</span>
+            <span className="text-sky-700 dark:text-[#38bdf8]">Chargement...</span>
           ) : (
             canLoadOlder && (
               <span className="inline-flex items-center gap-0.5">
@@ -270,7 +292,7 @@ export function MacrosWeightTrendsTab({
         </div>
 
         {!hasLeftAxis && !hasRightAxis ? (
-          <div className="flex h-[220px] items-center justify-center text-xs text-zinc-500">
+          <div className="flex h-[220px] items-center justify-center text-xs text-[var(--text-muted)]">
             Sélectionnez au moins un macronutriment ou Poids (kg).
           </div>
         ) : (
@@ -288,7 +310,7 @@ export function MacrosWeightTrendsTab({
                     yAxisId="left"
                     domain={series.leftDomain}
                     width={46}
-                    tick={{ fill: '#a1a1aa', fontSize: 10 }}
+                    tick={{ fill: leftTickColor, fontSize: 10 }}
                     axisLine={false}
                     tickLine={false}
                     tickFormatter={(val: number) => {
@@ -330,14 +352,14 @@ export function MacrosWeightTrendsTab({
               >
                 <CartesianGrid
                   vertical={false}
-                  stroke="#27272a"
+                  stroke={gridStroke}
                   strokeDasharray="3 3"
                 />
                 <XAxis
                   dataKey="label"
                   height={X_AXIS_HEIGHT}
-                  tick={{ fill: '#71717a', fontSize: 10 }}
-                  axisLine={{ stroke: '#27272a' }}
+                  tick={{ fill: xTickColor, fontSize: 10 }}
+                  axisLine={{ stroke: gridStroke }}
                   tickLine={false}
                   interval={scale === 'M' ? 2 : 0}
                 />
@@ -374,21 +396,21 @@ export function MacrosWeightTrendsTab({
                 )}
 
                 <Tooltip
-                  cursor={{ stroke: '#52525b', strokeDasharray: '3 3' }}
+                  cursor={{ stroke: cursorStroke, strokeDasharray: '3 3' }}
                   content={({ active, payload }) => {
                     if (!active || !payload || payload.length === 0) return null;
                     const datum = payload[0].payload as MacroChartDatum;
                     return (
-                      <div className="min-w-[160px] space-y-1 rounded-2xl border border-[#27272a] bg-[#0e0e12]/95 px-3 py-2 text-[11px] shadow-xl">
+                      <div className="min-w-[160px] space-y-1 rounded-2xl border border-[var(--border-subtle)] bg-white/95 px-3 py-2 text-[11px] shadow-xl dark:bg-[#0e0e12]/95">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold capitalize text-white">
+                          <span className="font-bold capitalize text-[var(--text-primary)]">
                             {datum.tooltipLabel}
                           </span>
                         </div>
-                        <div className="text-[10px] text-zinc-400">
+                        <div className="text-[10px] text-[var(--text-secondary)]">
                           {datum.countedDays}/{datum.totalDays} j comptés
                           {datum.hasEstimation && (
-                            <span className="ml-1.5 rounded-full bg-[#9333ea]/25 px-1.5 py-0.5 text-[9px] font-semibold text-purple-300">
+                            <span className="ml-1.5 rounded-full bg-purple-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-purple-700 dark:bg-[#9333ea]/25 dark:text-purple-300">
                               Estimation
                             </span>
                           )}
@@ -402,10 +424,10 @@ export function MacrosWeightTrendsTab({
                                 key={key}
                                 className="flex items-center justify-between gap-3"
                               >
-                                <span style={{ color: meta.color }}>
+                                <span style={{ color: getSeriesColor(key) }}>
                                   {meta.shortLabel}
                                 </span>
-                                <span className="font-semibold text-white">
+                                <span className="font-semibold text-[var(--text-primary)]">
                                   {val !== null
                                     ? `${formatNumber(val, meta.decimals)} ${meta.unit}`
                                     : '—'}
@@ -417,8 +439,8 @@ export function MacrosWeightTrendsTab({
                             !selectedMacros.includes('added_sugars') &&
                             datum.raw.added_sugars !== null && (
                               <div className="flex items-center justify-between gap-3 text-[10px]">
-                                <span className="text-[#f43f5e]/90">dont aj. est.</span>
-                                <span className="text-zinc-200">
+                                <span className="text-rose-600 dark:text-[#f43f5e]/90">dont aj. est.</span>
+                                <span className="text-zinc-800 dark:text-zinc-200">
                                   {formatNumber(datum.raw.added_sugars, 1)} g
                                 </span>
                               </div>
@@ -427,8 +449,8 @@ export function MacrosWeightTrendsTab({
                             !selectedMacros.includes('sugars') &&
                             datum.raw.sugars !== null && (
                               <div className="flex items-center justify-between gap-3 text-[10px]">
-                                <span className="text-[#fb7185]/90">sucres tot.</span>
-                                <span className="text-zinc-200">
+                                <span className="text-rose-600 dark:text-[#fb7185]/90">sucres tot.</span>
+                                <span className="text-zinc-800 dark:text-zinc-200">
                                   {formatNumber(datum.raw.sugars, 1)} g
                                 </span>
                               </div>
@@ -437,16 +459,16 @@ export function MacrosWeightTrendsTab({
                             !selectedMacros.includes('saturated_fat') &&
                             datum.raw.saturated_fat !== null && (
                               <div className="flex items-center justify-between gap-3 text-[10px]">
-                                <span className="text-[#f97316]/90">dont sat.</span>
-                                <span className="text-zinc-200">
+                                <span className="text-orange-600 dark:text-[#f97316]/90">dont sat.</span>
+                                <span className="text-zinc-800 dark:text-zinc-200">
                                   {formatNumber(datum.raw.saturated_fat, 1)} g
                                 </span>
                               </div>
                             )}
                           {showWeight && (
-                            <div className="flex items-center justify-between gap-3 border-t border-[#27272a]/70 pt-0.5">
-                              <span className="text-zinc-300">Poids</span>
-                              <span className="font-semibold text-white">
+                            <div className="flex items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-0.5">
+                              <span className="text-zinc-700 dark:text-zinc-300">Poids</span>
+                              <span className="font-semibold text-[var(--text-primary)]">
                                 {datum.weightKg !== null
                                   ? `${formatNumber(datum.weightKg, 1)} kg`
                                   : '—'}
@@ -461,7 +483,7 @@ export function MacrosWeightTrendsTab({
 
                 {/* Macro lines: subtle dashed connector across gaps + solid segments */}
                 {selectedMacros.map((key) => {
-                  const meta = TREND_MACRO_META[key];
+                  const seriesColor = getSeriesColor(key);
                   const dataKey = `m_${key}`;
                   return (
                     <Line
@@ -469,7 +491,7 @@ export function MacrosWeightTrendsTab({
                       yAxisId="left"
                       type="monotone"
                       dataKey={dataKey}
-                      stroke={meta.color}
+                      stroke={seriesColor}
                       strokeWidth={1.5}
                       strokeDasharray="3 3"
                       strokeOpacity={0.35}
@@ -481,7 +503,7 @@ export function MacrosWeightTrendsTab({
                   );
                 })}
                 {selectedMacros.map((key) => {
-                  const meta = TREND_MACRO_META[key];
+                  const seriesColor = getSeriesColor(key);
                   const dataKey = `m_${key}`;
                   return (
                     <Line
@@ -489,10 +511,10 @@ export function MacrosWeightTrendsTab({
                       yAxisId="left"
                       type="monotone"
                       dataKey={dataKey}
-                      stroke={meta.color}
+                      stroke={seriesColor}
                       strokeWidth={2.2}
-                      dot={{ r: scale === 'S' ? 3 : 2, fill: meta.color, strokeWidth: 0 }}
-                      activeDot={{ r: 5, fill: meta.color, stroke: '#ffffff', strokeWidth: 1.5 }}
+                      dot={{ r: scale === 'S' ? 3 : 2, fill: seriesColor, strokeWidth: 0 }}
+                      activeDot={{ r: 5, fill: seriesColor, stroke: weightActiveFill, strokeWidth: 1.5 }}
                       connectNulls={false}
                       isAnimationActive={false}
                     />
@@ -505,11 +527,11 @@ export function MacrosWeightTrendsTab({
                     yAxisId="weight"
                     type="monotone"
                     dataKey="weightKg"
-                    stroke="#f4f4f5"
+                    stroke={weightLineColor}
                     strokeWidth={2}
                     strokeDasharray="5 4"
-                    dot={{ r: 3, fill: '#f4f4f5', strokeWidth: 0 }}
-                    activeDot={{ r: 5, fill: '#ffffff', stroke: '#09090b', strokeWidth: 1.5 }}
+                    dot={{ r: 3, fill: weightLineColor, strokeWidth: 0 }}
+                    activeDot={{ r: 5, fill: weightActiveFill, stroke: weightActiveStroke, strokeWidth: 1.5 }}
                     connectNulls
                     isAnimationActive={false}
                   />
@@ -531,7 +553,7 @@ export function MacrosWeightTrendsTab({
                     orientation="right"
                     domain={series.weightDomain}
                     width={42}
-                    tick={{ fill: '#d4d4d8', fontSize: 10 }}
+                    tick={{ fill: rightTickColor, fontSize: 10 }}
                     axisLine={false}
                     tickLine={false}
                     tickFormatter={(val: number) => `${formatNumber(val, 1)}`}
@@ -552,18 +574,18 @@ export function MacrosWeightTrendsTab({
 
       {/* Selected point summary card (real units) */}
       {selectedDatum && (
-        <section className="space-y-2.5 rounded-3xl border border-[#27272a] bg-[#121216] p-4">
+        <section className="space-y-2.5 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-xs font-bold capitalize text-white">
+            <h3 className="text-xs font-bold capitalize text-[var(--text-primary)]">
               {selectedDatum.tooltipLabel}
             </h3>
             <div className="flex items-center gap-1.5">
               {selectedDatum.hasEstimation && (
-                <span className="rounded-full bg-[#9333ea]/25 px-2 py-0.5 text-[10px] font-semibold text-purple-300">
+                <span className="rounded-full bg-purple-500/15 dark:bg-[#9333ea]/25 px-2 py-0.5 text-[10px] font-semibold text-purple-700 dark:text-purple-300">
                   Estimation
                 </span>
               )}
-              <span className="rounded-full border border-[#27272a] bg-zinc-950 px-2 py-0.5 text-[10px] tabular-nums text-zinc-400">
+              <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] tabular-nums text-[var(--text-secondary)]">
                 {selectedDatum.countedDays}/{selectedDatum.totalDays} j comptés
               </span>
             </div>
@@ -576,12 +598,12 @@ export function MacrosWeightTrendsTab({
               return (
                 <div
                   key={key}
-                  className="flex items-center justify-between rounded-2xl border border-[#27272a] bg-zinc-950/70 px-3 py-2"
+                  className="flex items-center justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2"
                 >
-                  <span className="font-medium" style={{ color: meta.color }}>
+                  <span className="font-medium" style={{ color: getSeriesColor(key) }}>
                     {meta.shortLabel}
                   </span>
-                  <span className="font-bold text-white">
+                  <span className="font-bold text-[var(--text-primary)]">
                     {val !== null
                       ? `${formatNumber(val, meta.decimals)} ${meta.unit}`
                       : '—'}
@@ -590,9 +612,9 @@ export function MacrosWeightTrendsTab({
               );
             })}
             {showWeight && (
-              <div className="flex items-center justify-between rounded-2xl border border-[#27272a] bg-zinc-950/70 px-3 py-2">
-                <span className="font-medium text-zinc-300">Poids</span>
-                <span className="font-bold text-white">
+              <div className="flex items-center justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
+                <span className="font-medium text-zinc-700 dark:text-zinc-300">Poids</span>
+                <span className="font-bold text-[var(--text-primary)]">
                   {selectedDatum.weightKg !== null
                     ? `${formatNumber(selectedDatum.weightKg, 1)} kg`
                     : '—'}
@@ -604,18 +626,18 @@ export function MacrosWeightTrendsTab({
             selectedMacros.includes('added_sugars') ||
             selectedMacros.includes('fat')) &&
             selectedDatum.countedDays > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#27272a]/70 pt-2 text-[10px] tabular-nums text-zinc-400">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2 text-[10px] tabular-nums text-[var(--text-secondary)]">
                 {(selectedMacros.includes('sugars') ||
                   selectedMacros.includes('added_sugars')) && (
                   <span>
                     Sucres totaux :{' '}
-                    <strong className="text-[#fb7185]">
+                    <strong className="text-rose-600 dark:text-[#fb7185]">
                       {selectedDatum.raw.sugars !== null
                         ? `${formatNumber(selectedDatum.raw.sugars, 1)} g`
                         : '—'}
                     </strong>{' '}
                     · Ajoutés est. :{' '}
-                    <strong className="text-[#f43f5e]">
+                    <strong className="text-rose-600 dark:text-[#f43f5e]">
                       {selectedDatum.raw.added_sugars !== null
                         ? `${formatNumber(selectedDatum.raw.added_sugars, 1)} g`
                         : '—'}
@@ -625,7 +647,7 @@ export function MacrosWeightTrendsTab({
                 {selectedMacros.includes('fat') && (
                   <span>
                     dont Saturés :{' '}
-                    <strong className="text-[#f97316]">
+                    <strong className="text-orange-600 dark:text-[#f97316]">
                       {selectedDatum.raw.saturated_fat !== null
                         ? `${formatNumber(selectedDatum.raw.saturated_fat, 1)} g`
                         : '—'}

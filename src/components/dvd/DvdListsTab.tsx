@@ -274,13 +274,18 @@ export function DvdListsTab({
     removeLabel: string;
   }) => {
     const { item, subtitle, onRemove, removeLabel } = params;
+    const isStreaming = item.ownership_type === 'streaming_only';
     const inActivePool = activeMemberPoolItemIds.has(item.id);
     const totalPoolVotes = poolCountByItemId.get(item.id) ?? 0;
 
     return (
       <div
         key={item.id}
-        className="group flex flex-col overflow-hidden rounded-2xl border border-[#27272a] bg-zinc-950/80 transition hover:border-[#f59e0b]/50"
+        className={`group flex flex-col overflow-hidden rounded-2xl border bg-[var(--bg-surface)] transition ${
+          isStreaming
+            ? 'border-cyan-500/60 hover:border-cyan-400/80'
+            : 'border-[var(--border-subtle)] hover:border-[#f59e0b]/50'
+        }`}
       >
         <div className="relative">
           <Link href={`/dvd/${encodeURIComponent(item.id)}`} className="block">
@@ -292,6 +297,15 @@ export function DvdListsTab({
               compact
             />
           </Link>
+
+          {isStreaming && (
+            <span className="absolute left-1.5 top-1.5 inline-flex max-w-[calc(100%-2.75rem)] items-center gap-0.5 truncate rounded-lg border border-cyan-500/50 bg-cyan-950/90 px-1.5 py-0.5 text-[9px] font-bold text-cyan-300 backdrop-blur-sm">
+              <Tv className="h-2.5 w-2.5 shrink-0" />
+              <span className="truncate">
+                Streaming{item.source_note ? ` · ${item.source_note}` : ''}
+              </span>
+            </span>
+          )}
 
           <button
             type="button"
@@ -334,15 +348,15 @@ export function DvdListsTab({
           href={`/dvd/${encodeURIComponent(item.id)}`}
           className="flex flex-1 flex-col justify-between p-2"
         >
-          <h4 className="line-clamp-2 text-xs font-semibold leading-snug text-white group-hover:text-amber-200">
+          <h4 className="line-clamp-2 text-xs font-semibold leading-snug text-[var(--text-primary)] group-hover:text-amber-800 dark:text-amber-200">
             {item.title_fr}
           </h4>
           {subtitle ? (
-            <p className="mt-1 truncate text-[10px] text-zinc-400">
+            <p className="mt-1 truncate text-[10px] text-[var(--text-secondary)]">
               {subtitle}
             </p>
           ) : (
-            <p className="mt-1 text-[10px] text-zinc-500">
+            <p className="mt-1 text-[10px] text-[var(--text-muted)]">
               {item.year ?? '—'}
             </p>
           )}
@@ -358,17 +372,22 @@ export function DvdListsTab({
     removeLabel: string;
   }) => {
     const { item, subtitle, onRemove, removeLabel } = params;
+    const isStreaming = item.ownership_type === 'streaming_only';
     const inActivePool = activeMemberPoolItemIds.has(item.id);
     const totalPoolVotes = poolCountByItemId.get(item.id) ?? 0;
 
     return (
       <div
         key={item.id}
-        className="flex gap-3 rounded-2xl border border-[#27272a] bg-zinc-950/80 p-2.5 transition hover:border-[#f59e0b]/50"
+        className={`flex gap-3 rounded-2xl border bg-[var(--bg-surface)] p-2.5 transition ${
+          isStreaming
+            ? 'border-cyan-500/60 hover:border-cyan-400/80'
+            : 'border-[var(--border-subtle)] hover:border-[#f59e0b]/50'
+        }`}
       >
         <Link
           href={`/dvd/${encodeURIComponent(item.id)}`}
-          className="w-16 shrink-0 overflow-hidden rounded-xl border border-[#27272a] sm:w-20"
+          className="w-16 shrink-0 overflow-hidden rounded-xl border border-[var(--border-subtle)] sm:w-20"
         >
           <DvdPoster
             posterUrl={item.poster_url}
@@ -386,23 +405,31 @@ export function DvdListsTab({
               className="min-w-0 flex-1"
             >
               <div className="flex flex-wrap items-center gap-1.5">
-                <h4 className="truncate text-sm font-bold text-white hover:text-amber-200">
+                <h4 className="truncate text-sm font-bold text-[var(--text-primary)] hover:text-amber-800 dark:text-amber-200">
                   {item.title_fr}
                 </h4>
                 {item.year && (
-                  <span className="text-xs text-zinc-400">{item.year}</span>
+                  <span className="text-xs text-[var(--text-secondary)]">{item.year}</span>
                 )}
               </div>
-              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-zinc-400">
+              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-[var(--text-secondary)]">
                 {item.media_type === 'series' && (
-                  <span className="inline-flex items-center gap-0.5 rounded bg-zinc-900 px-1.5 py-0.5 font-bold text-amber-300">
+                  <span className="inline-flex items-center gap-0.5 rounded bg-zinc-100 dark:bg-zinc-900 px-1.5 py-0.5 font-bold text-amber-700 dark:text-amber-300">
                     <Tv className="h-2.5 w-2.5" />
                     Série
                   </span>
                 )}
-                <span className="rounded border border-[#27272a] bg-zinc-900 px-1.5 py-0.5 font-semibold text-zinc-300">
+                <span className="rounded border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 px-1.5 py-0.5 font-semibold text-zinc-700 dark:text-zinc-300">
                   {item.format}
                 </span>
+                {isStreaming && (
+                  <span className="inline-flex max-w-[200px] items-center gap-1 truncate rounded-md border border-cyan-500/40 bg-cyan-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-cyan-700 dark:text-cyan-300">
+                    <Tv className="h-2.5 w-2.5 shrink-0" />
+                    <span className="truncate">
+                      Streaming{item.source_note ? ` · ${item.source_note}` : ''}
+                    </span>
+                  </span>
+                )}
                 {formatDuration(item.duration_min) && (
                   <span>{formatDuration(item.duration_min)}</span>
                 )}
@@ -422,7 +449,7 @@ export function DvdListsTab({
                   className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[10px] font-bold transition active:scale-95 ${
                     inActivePool
                       ? 'border-[#f59e0b] bg-[#f59e0b] text-black'
-                      : 'border-[#27272a] bg-[#121216] text-zinc-300 hover:border-[#f59e0b]/70 hover:text-amber-200'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-card)] text-zinc-700 dark:text-zinc-300 hover:border-[#f59e0b]/70 hover:text-amber-800 dark:text-amber-200'
                   }`}
                 >
                   <Dices className="h-3 w-3" />
@@ -434,7 +461,7 @@ export function DvdListsTab({
                 onClick={onRemove}
                 aria-label={removeLabel}
                 title="Retirer de la liste"
-                className="flex h-7 w-7 items-center justify-center rounded-xl border border-[#27272a] bg-[#121216] text-zinc-400 hover:border-red-500/50 hover:text-red-300"
+                className="flex h-7 w-7 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:border-red-500/50 hover:text-red-700 dark:text-red-300"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -442,13 +469,13 @@ export function DvdListsTab({
           </div>
 
           {item.synopsis && (
-            <p className="line-clamp-2 text-[11px] leading-relaxed text-zinc-400">
+            <p className="line-clamp-2 text-[11px] leading-relaxed text-[var(--text-secondary)]">
               {item.synopsis}
             </p>
           )}
 
           {subtitle && (
-            <p className="text-[10px] font-medium text-amber-200/80">
+            <p className="text-[10px] font-medium text-amber-800 dark:text-amber-200/80">
               {subtitle}
             </p>
           )}
@@ -460,7 +487,7 @@ export function DvdListsTab({
   return (
     <div className="mx-auto max-w-5xl space-y-4">
       {/* Sélecteur segmenté obligatoire : Temporaires vs Permanentes */}
-      <div className="grid grid-cols-2 gap-1.5 rounded-3xl border border-[#27272a] bg-[#121216] p-1.5">
+      <div className="grid grid-cols-2 gap-1.5 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-1.5">
         <button
           type="button"
           onClick={() => setSection('temp')}
@@ -468,7 +495,7 @@ export function DvdListsTab({
           className={`inline-flex items-center justify-center gap-1.5 rounded-2xl py-2.5 text-xs font-semibold transition ${
             section === 'temp'
               ? 'bg-[#f59e0b] text-black'
-              : 'text-zinc-400 hover:text-white'
+              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           }`}
         >
           <Clock className="h-3.5 w-3.5" />
@@ -481,7 +508,7 @@ export function DvdListsTab({
           className={`inline-flex items-center justify-center gap-1.5 rounded-2xl py-2.5 text-xs font-semibold transition ${
             section === 'perm'
               ? 'bg-zinc-100 text-black'
-              : 'text-zinc-400 hover:text-white'
+              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           }`}
         >
           <Bookmark className="h-3.5 w-3.5" />
@@ -510,7 +537,7 @@ export function DvdListsTab({
             <div
               role="group"
               aria-label="Mode d'affichage des listes temporaires"
-              className="inline-flex items-center rounded-xl border border-[#27272a] bg-[#121216] p-0.5"
+              className="inline-flex items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-0.5"
             >
               <button
                 type="button"
@@ -520,7 +547,7 @@ export function DvdListsTab({
                 className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
                   tempViewMode === 'simple'
                     ? 'bg-[#f59e0b] text-black'
-                    : 'text-zinc-400 hover:text-white'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 <LayoutGrid className="h-3.5 w-3.5" />
@@ -534,7 +561,7 @@ export function DvdListsTab({
                 className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
                   tempViewMode === 'detailed'
                     ? 'bg-[#f59e0b] text-black'
-                    : 'text-zinc-400 hover:text-white'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 <List className="h-3.5 w-3.5" />
@@ -547,9 +574,9 @@ export function DvdListsTab({
           {creatingTemp && (
             <form
               onSubmit={(e) => void handleSubmitCreateTemp(e)}
-              className="space-y-3 rounded-3xl border border-[#f59e0b]/45 bg-[#121216] p-4"
+              className="space-y-3 rounded-3xl border border-[#f59e0b]/45 bg-[var(--bg-card)] p-4"
             >
-              <h3 className="text-sm font-bold text-white">
+              <h3 className="text-sm font-bold text-[var(--text-primary)]">
                 Créer une liste temporaire
               </h3>
               <input
@@ -558,11 +585,11 @@ export function DvdListsTab({
                 value={newTempName}
                 onChange={(e) => setNewTempName(e.target.value)}
                 placeholder="Ex. Soirée vendredi, Films vacances…"
-                className="w-full rounded-2xl border border-[#27272a] bg-zinc-950 px-3 py-2.5 text-[16px] text-white placeholder:text-zinc-500 focus:border-[#f59e0b] focus:outline-none"
+                className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#f59e0b] focus:outline-none"
               />
 
               <div className="space-y-1.5">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                   Membres participants
                 </p>
                 <div className="flex flex-wrap gap-1.5">
@@ -577,8 +604,8 @@ export function DvdListsTab({
                         }
                         className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
                           checked
-                            ? 'border-[#f59e0b]/70 bg-[#f59e0b]/20 text-white'
-                            : 'border-[#27272a] bg-zinc-950 text-zinc-400'
+                            ? 'border-[#f59e0b]/70 bg-[#f59e0b]/20 text-[var(--text-primary)]'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
                         }`}
                       >
                         <span
@@ -586,16 +613,16 @@ export function DvdListsTab({
                           style={{ backgroundColor: m.color }}
                         />
                         {m.name}
-                        {checked && <Check className="h-3 w-3 text-[#f59e0b]" />}
+                        {checked && <Check className="h-3 w-3 text-amber-700 dark:text-[#f59e0b]" />}
                       </button>
                     );
                   })}
                 </div>
               </div>
 
-              <label className="flex cursor-pointer items-center justify-between gap-2 rounded-2xl border border-[#27272a] bg-zinc-950 px-3.5 py-2.5">
-                <span className="inline-flex items-center gap-2 text-xs text-zinc-200">
-                  <EyeOff className="h-4 w-4 text-zinc-400" />
+              <label className="flex cursor-pointer items-center justify-between gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2.5">
+                <span className="inline-flex items-center gap-2 text-xs text-zinc-800 dark:text-zinc-200">
+                  <EyeOff className="h-4 w-4 text-[var(--text-secondary)]" />
                   Masquer qui a ajouté les films
                 </span>
                 <input
@@ -610,7 +637,7 @@ export function DvdListsTab({
                 <button
                   type="button"
                   onClick={() => setCreatingTemp(false)}
-                  className="flex-1 rounded-2xl border border-[#27272a] bg-zinc-900 py-2.5 text-xs font-semibold text-zinc-200"
+                  className="flex-1 rounded-2xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 py-2.5 text-xs font-semibold text-zinc-800 dark:text-zinc-200"
                 >
                   Annuler
                 </button>
@@ -628,12 +655,12 @@ export function DvdListsTab({
 
           {/* Listes temporaires */}
           {tempLists.length === 0 ? (
-            <div className="rounded-3xl border border-dashed border-[#27272a] bg-[#121216] px-5 py-10 text-center">
-              <Clock className="mx-auto mb-2 h-8 w-8 text-zinc-600" />
-              <p className="text-sm font-semibold text-zinc-200">
+            <div className="rounded-3xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-card)] px-5 py-10 text-center">
+              <Clock className="mx-auto mb-2 h-8 w-8 text-zinc-400 dark:text-zinc-600" />
+              <p className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">
                 Aucune liste temporaire
               </p>
-              <p className="mt-1 text-xs text-zinc-400">
+              <p className="mt-1 text-xs text-[var(--text-secondary)]">
                 Créez une short-list éphémère (ex. soirée cinéma, week-end) pour
                 proposer des titres entre membres.
               </p>
@@ -655,27 +682,27 @@ export function DvdListsTab({
                 return (
                   <section
                     key={list.id}
-                    className="space-y-3 rounded-3xl border border-[#27272a] bg-[#121216] p-4"
+                    className="space-y-3 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-4"
                   >
                     {/* Header liste temporaire */}
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-base font-bold text-white">
+                          <h3 className="text-base font-bold text-[var(--text-primary)]">
                             {list.name}
                           </h3>
-                          <span className="rounded-full bg-zinc-900 px-2 py-0.5 text-[10px] font-semibold text-zinc-400">
+                          <span className="rounded-full bg-zinc-100 dark:bg-zinc-900 px-2 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
                             {grouped.length} titre
                             {grouped.length > 1 ? 's' : ''}
                           </span>
                           {list.hide_authors && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-[#27272a] bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-400">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
                               <EyeOff className="h-3 w-3" />
                               Auteurs masqués
                             </span>
                           )}
                         </div>
-                        <p className="mt-0.5 text-[11px] text-zinc-500">
+                        <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
                           Créée par {owner?.name ?? 'un membre'}
                           {list.member_ids.length > 0
                             ? ` · ${list.member_ids
@@ -695,8 +722,8 @@ export function DvdListsTab({
                             title="Paramètres de la liste"
                             className={`flex h-9 w-9 items-center justify-center rounded-xl border transition ${
                               settingsOpen
-                                ? 'border-[#f59e0b]/60 bg-[#f59e0b]/15 text-[#f59e0b]'
-                                : 'border-[#27272a] bg-zinc-950 text-zinc-400 hover:text-white'
+                                ? 'border-[#f59e0b]/60 bg-[#f59e0b]/15 text-amber-700 dark:text-[#f59e0b]'
+                                : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                             }`}
                           >
                             <Settings className="h-4 w-4" />
@@ -707,7 +734,7 @@ export function DvdListsTab({
                           onClick={() => setPendingDeleteTemp(list)}
                           aria-label={`Supprimer ${list.name}`}
                           title="Supprimer la liste temporaire"
-                          className="flex h-9 w-9 items-center justify-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-400 hover:bg-red-500/20"
+                          className="flex h-9 w-9 items-center justify-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-500/20"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
@@ -716,8 +743,8 @@ export function DvdListsTab({
 
                     {/* Panneau paramètres (créateur uniquement) */}
                     {isOwner && settingsOpen && (
-                      <div className="space-y-3 rounded-2xl border border-[#f59e0b]/35 bg-zinc-950/70 p-3">
-                        <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+                      <div className="space-y-3 rounded-2xl border border-[#f59e0b]/35 bg-[var(--bg-surface)] p-3">
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-300">
                           Paramètres (créateur)
                         </p>
                         <input
@@ -725,7 +752,7 @@ export function DvdListsTab({
                           value={editTempName}
                           onChange={(e) => setEditTempName(e.target.value)}
                           placeholder="Nom de la liste"
-                          className="w-full rounded-xl border border-[#27272a] bg-[#121216] px-3 py-2 text-[16px] text-white"
+                          className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-2 text-[16px] text-[var(--text-primary)]"
                         />
                         <div className="flex flex-wrap gap-1.5">
                           {members.map((m) => {
@@ -741,8 +768,8 @@ export function DvdListsTab({
                                 }
                                 className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${
                                   checked
-                                    ? 'border-[#f59e0b]/70 bg-[#f59e0b]/20 text-white'
-                                    : 'border-[#27272a] bg-[#121216] text-zinc-400'
+                                    ? 'border-[#f59e0b]/70 bg-[#f59e0b]/20 text-[var(--text-primary)]'
+                                    : 'border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)]'
                                 }`}
                               >
                                 <span
@@ -754,7 +781,7 @@ export function DvdListsTab({
                             );
                           })}
                         </div>
-                        <label className="flex cursor-pointer items-center justify-between gap-2 text-xs text-zinc-300">
+                        <label className="flex cursor-pointer items-center justify-between gap-2 text-xs text-zinc-700 dark:text-zinc-300">
                           <span>Masquer qui a ajouté les films</span>
                           <input
                             type="checkbox"
@@ -769,7 +796,7 @@ export function DvdListsTab({
                           <button
                             type="button"
                             onClick={() => setSettingsTempId(null)}
-                            className="flex-1 rounded-xl border border-[#27272a] bg-zinc-900 py-2 text-xs font-semibold text-zinc-300"
+                            className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 py-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300"
                           >
                             Annuler
                           </button>
@@ -788,7 +815,7 @@ export function DvdListsTab({
                     {/* Recherche rapide inline pour ajouter */}
                     <div className="space-y-2">
                       <div className="relative">
-                        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+                        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
                         <input
                           type="search"
                           inputMode="search"
@@ -800,7 +827,7 @@ export function DvdListsTab({
                             }))
                           }
                           placeholder="Ajouter un film ou une série…"
-                          className="w-full rounded-2xl border border-[#27272a] bg-zinc-950 py-2 pl-9 pr-9 text-[16px] text-white placeholder:text-zinc-500 focus:border-[#f59e0b] focus:outline-none"
+                          className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-2 pl-9 pr-9 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#f59e0b] focus:outline-none"
                         />
                         {rawQuery && (
                           <button
@@ -812,7 +839,7 @@ export function DvdListsTab({
                                 [list.id]: '',
                               }))
                             }
-                            className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-zinc-400 hover:text-white"
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                           >
                             <X className="h-4 w-4" />
                           </button>
@@ -820,7 +847,7 @@ export function DvdListsTab({
                       </div>
 
                       {results.length > 0 && (
-                        <div className="space-y-1.5 rounded-2xl border border-[#27272a] bg-zinc-950/70 p-2">
+                        <div className="space-y-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
                           {results.map((it) => {
                             const alreadyByActive = Boolean(
                               activeMember &&
@@ -847,22 +874,22 @@ export function DvdListsTab({
                                     setBusy(false);
                                   }
                                 }}
-                                className="flex w-full items-center justify-between gap-2 rounded-xl border border-[#27272a] bg-[#121216] px-3 py-2 text-left text-xs text-zinc-200 hover:border-[#f59e0b]/50 disabled:opacity-50"
+                                className="flex w-full items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-2 text-left text-xs text-zinc-800 dark:text-zinc-200 hover:border-[#f59e0b]/50 disabled:opacity-50"
                               >
                                 <span className="truncate font-medium">
                                   {it.title_fr}
                                   {it.year ? (
-                                    <span className="ml-1.5 text-zinc-500">
+                                    <span className="ml-1.5 text-[var(--text-muted)]">
                                       ({it.year})
                                     </span>
                                   ) : null}
                                 </span>
                                 {alreadyByActive ? (
-                                  <span className="shrink-0 text-[10px] text-emerald-400">
+                                  <span className="shrink-0 text-[10px] text-emerald-700 dark:text-emerald-400">
                                     Déjà ajouté
                                   </span>
                                 ) : (
-                                  <Plus className="h-4 w-4 shrink-0 text-[#f59e0b]" />
+                                  <Plus className="h-4 w-4 shrink-0 text-amber-700 dark:text-[#f59e0b]" />
                                 )}
                               </button>
                             );
@@ -873,7 +900,7 @@ export function DvdListsTab({
 
                     {/* Contenu de la liste temporaire */}
                     {grouped.length === 0 ? (
-                      <p className="py-3 text-center text-xs italic text-zinc-500">
+                      <p className="py-3 text-center text-xs italic text-[var(--text-muted)]">
                         Aucun titre dans cette liste temporaire.
                       </p>
                     ) : tempViewMode === 'simple' ? (
@@ -953,7 +980,7 @@ export function DvdListsTab({
             <div
               role="group"
               aria-label="Mode d'affichage des listes permanentes"
-              className="inline-flex items-center rounded-xl border border-[#27272a] bg-[#121216] p-0.5"
+              className="inline-flex items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-0.5"
             >
               <button
                 type="button"
@@ -963,7 +990,7 @@ export function DvdListsTab({
                 className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
                   permViewMode === 'simple'
                     ? 'bg-zinc-100 text-black'
-                    : 'text-zinc-400 hover:text-white'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 <LayoutGrid className="h-3.5 w-3.5" />
@@ -977,7 +1004,7 @@ export function DvdListsTab({
                 className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
                   permViewMode === 'detailed'
                     ? 'bg-zinc-100 text-black'
-                    : 'text-zinc-400 hover:text-white'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 <List className="h-3.5 w-3.5" />
@@ -990,9 +1017,9 @@ export function DvdListsTab({
           {creatingPerm && (
             <form
               onSubmit={(e) => void handleSubmitCreatePerm(e)}
-              className="space-y-3 rounded-3xl border border-zinc-600 bg-[#121216] p-4"
+              className="space-y-3 rounded-3xl border border-[var(--border-strong)] bg-[var(--bg-card)] p-4"
             >
-              <h3 className="text-sm font-bold text-white">
+              <h3 className="text-sm font-bold text-[var(--text-primary)]">
                 Créer une liste permanente
               </h3>
               <input
@@ -1001,13 +1028,13 @@ export function DvdListsTab({
                 value={newPermName}
                 onChange={(e) => setNewPermName(e.target.value)}
                 placeholder="Ex. À voir absolument, Sagas, Films de Noël…"
-                className="w-full rounded-2xl border border-[#27272a] bg-zinc-950 px-3 py-2.5 text-[16px] text-white placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
+                className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-zinc-400 focus:outline-none"
               />
               <div className="flex gap-2">
                 <button
                   type="button"
                   onClick={() => setCreatingPerm(false)}
-                  className="flex-1 rounded-2xl border border-[#27272a] bg-zinc-900 py-2.5 text-xs font-semibold text-zinc-200"
+                  className="flex-1 rounded-2xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 py-2.5 text-xs font-semibold text-zinc-800 dark:text-zinc-200"
                 >
                   Annuler
                 </button>
@@ -1025,12 +1052,12 @@ export function DvdListsTab({
 
           {/* Listes permanentes */}
           {permLists.length === 0 ? (
-            <div className="rounded-3xl border border-dashed border-[#27272a] bg-[#121216] px-5 py-10 text-center">
-              <Bookmark className="mx-auto mb-2 h-8 w-8 text-zinc-600" />
-              <p className="text-sm font-semibold text-zinc-200">
+            <div className="rounded-3xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-card)] px-5 py-10 text-center">
+              <Bookmark className="mx-auto mb-2 h-8 w-8 text-zinc-400 dark:text-zinc-600" />
+              <p className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">
                 Aucune liste permanente
               </p>
-              <p className="mt-1 text-xs text-zinc-400">
+              <p className="mt-1 text-xs text-[var(--text-secondary)]">
                 Créez des collections durables (sagas, favoris thématiques, « À
                 voir absolument ») séparées des listes temporaires.
               </p>
@@ -1047,7 +1074,7 @@ export function DvdListsTab({
                 return (
                   <section
                     key={list.id}
-                    className="space-y-3 rounded-3xl border border-[#27272a] bg-[#121216] p-4"
+                    className="space-y-3 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-4"
                   >
                     <div className="flex items-start justify-between gap-2">
                       {isRenaming ? (
@@ -1056,12 +1083,12 @@ export function DvdListsTab({
                             type="text"
                             value={editPermName}
                             onChange={(e) => setEditPermName(e.target.value)}
-                            className="min-w-[160px] flex-1 rounded-xl border border-[#27272a] bg-zinc-950 px-3 py-1.5 text-[16px] text-white"
+                            className="min-w-[160px] flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-[16px] text-[var(--text-primary)]"
                           />
                           <button
                             type="button"
                             onClick={() => setEditingPermId(null)}
-                            className="rounded-xl border border-[#27272a] bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-zinc-300"
+                            className="rounded-xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-zinc-700 dark:text-zinc-300"
                           >
                             Annuler
                           </button>
@@ -1077,10 +1104,10 @@ export function DvdListsTab({
                       ) : (
                         <>
                           <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="text-base font-bold text-white">
+                            <h3 className="text-base font-bold text-[var(--text-primary)]">
                               {list.name}
                             </h3>
-                            <span className="rounded-full bg-zinc-900 px-2 py-0.5 text-[10px] font-semibold text-zinc-400">
+                            <span className="rounded-full bg-zinc-100 dark:bg-zinc-900 px-2 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
                               {resolved.length} titre
                               {resolved.length > 1 ? 's' : ''}
                             </span>
@@ -1094,7 +1121,7 @@ export function DvdListsTab({
                               }}
                               aria-label={`Renommer ${list.name}`}
                               title="Renommer"
-                              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#27272a] bg-zinc-950 text-zinc-400 hover:text-white"
+                              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                             >
                               <Pencil className="h-3.5 w-3.5" />
                             </button>
@@ -1103,7 +1130,7 @@ export function DvdListsTab({
                               onClick={() => setPendingDeletePerm(list)}
                               aria-label={`Supprimer ${list.name}`}
                               title="Supprimer la liste permanente"
-                              className="flex h-9 w-9 items-center justify-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-400 hover:bg-red-500/20"
+                              className="flex h-9 w-9 items-center justify-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-500/20"
                             >
                               <Trash2 className="h-4 w-4" />
                             </button>
@@ -1115,7 +1142,7 @@ export function DvdListsTab({
                     {/* Recherche rapide inline pour ajouter */}
                     <div className="space-y-2">
                       <div className="relative">
-                        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+                        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
                         <input
                           type="search"
                           inputMode="search"
@@ -1127,7 +1154,7 @@ export function DvdListsTab({
                             }))
                           }
                           placeholder="Ajouter un film ou une série…"
-                          className="w-full rounded-2xl border border-[#27272a] bg-zinc-950 py-2 pl-9 pr-9 text-[16px] text-white placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
+                          className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-2 pl-9 pr-9 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-zinc-400 focus:outline-none"
                         />
                         {rawQuery && (
                           <button
@@ -1139,7 +1166,7 @@ export function DvdListsTab({
                                 [list.id]: '',
                               }))
                             }
-                            className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-zinc-400 hover:text-white"
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                           >
                             <X className="h-4 w-4" />
                           </button>
@@ -1147,7 +1174,7 @@ export function DvdListsTab({
                       </div>
 
                       {results.length > 0 && (
-                        <div className="space-y-1.5 rounded-2xl border border-[#27272a] bg-zinc-950/70 p-2">
+                        <div className="space-y-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
                           {results.map((it) => (
                             <button
                               key={it.id}
@@ -1165,17 +1192,17 @@ export function DvdListsTab({
                                   setBusy(false);
                                 }
                               }}
-                              className="flex w-full items-center justify-between gap-2 rounded-xl border border-[#27272a] bg-[#121216] px-3 py-2 text-left text-xs text-zinc-200 hover:border-zinc-500"
+                              className="flex w-full items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-2 text-left text-xs text-zinc-800 dark:text-zinc-200 hover:border-zinc-500"
                             >
                               <span className="truncate font-medium">
                                 {it.title_fr}
                                 {it.year ? (
-                                  <span className="ml-1.5 text-zinc-500">
+                                  <span className="ml-1.5 text-[var(--text-muted)]">
                                     ({it.year})
                                   </span>
                                 ) : null}
                               </span>
-                              <Plus className="h-4 w-4 shrink-0 text-zinc-200" />
+                              <Plus className="h-4 w-4 shrink-0 text-zinc-800 dark:text-zinc-200" />
                             </button>
                           ))}
                         </div>
@@ -1184,7 +1211,7 @@ export function DvdListsTab({
 
                     {/* Contenu de la liste permanente */}
                     {resolved.length === 0 ? (
-                      <p className="py-3 text-center text-xs italic text-zinc-500">
+                      <p className="py-3 text-center text-xs italic text-[var(--text-muted)]">
                         Aucun titre dans cette liste permanente.
                       </p>
                     ) : permViewMode === 'simple' ? (

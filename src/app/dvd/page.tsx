@@ -13,7 +13,7 @@ export default function DvdPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-screen items-center justify-center bg-[#09090b] text-xs text-zinc-400">
+        <div className="flex min-h-screen items-center justify-center bg-[var(--bg-app)] text-xs text-[var(--text-secondary)]">
           Initialisation de la DVDthèque...
         </div>
       }

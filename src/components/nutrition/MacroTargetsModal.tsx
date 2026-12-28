@@ -197,15 +197,15 @@ export function MacroTargetsModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[65] flex flex-col bg-[#09090b]/95 backdrop-blur-sm">
-      <div className="mx-auto flex h-full w-full max-w-md flex-col bg-[#0e0e12]">
+    <div className="fixed inset-0 z-[65] flex flex-col bg-[#f4f4f5]/95 dark:bg-[#09090b]/95 backdrop-blur-sm">
+      <div className="mx-auto flex h-full w-full max-w-md flex-col bg-[var(--bg-card)]">
         {/* Header */}
-        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[#27272a] bg-[#0e0e12] px-4 py-3 safe-pt">
+        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-3 safe-pt">
           <div className="min-w-0">
-            <h2 className="truncate text-sm font-bold text-white">
+            <h2 className="truncate text-sm font-bold text-[var(--text-primary)]">
               Seuils de {profile.name}
             </h2>
-            <p className="text-[11px] text-zinc-400">
+            <p className="text-[11px] text-[var(--text-secondary)]">
               Automatique (OMS / profil) ou personnalisé
             </p>
           </div>
@@ -213,7 +213,7 @@ export function MacroTargetsModal({
             type="button"
             onClick={onClose}
             aria-label="Fermer les réglages de seuils"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#27272a] bg-[#121216] text-zinc-300 hover:text-white"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-zinc-700 dark:text-zinc-300 hover:text-[var(--text-primary)]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -230,7 +230,7 @@ export function MacroTargetsModal({
             return (
               <section
                 key={key}
-                className="space-y-2.5 rounded-3xl border border-[#27272a] bg-[#121216] p-3.5"
+                className="space-y-2.5 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-3.5"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -239,24 +239,24 @@ export function MacroTargetsModal({
                         className="h-2.5 w-2.5 shrink-0 rounded-full"
                         style={{ backgroundColor: meta.color }}
                       />
-                      <h3 className="text-sm font-semibold text-white">
+                      <h3 className="text-sm font-semibold text-[var(--text-primary)]">
                         {meta.label}{' '}
-                        <span className="text-xs font-normal text-zinc-400">
+                        <span className="text-xs font-normal text-[var(--text-secondary)]">
                           ({meta.unit})
                         </span>
                       </h3>
                     </div>
-                    <p className="mt-0.5 pl-4 text-[11px] text-zinc-400">
+                    <p className="mt-0.5 pl-4 text-[11px] text-[var(--text-secondary)]">
                       {meta.autoDescription}
                     </p>
                     {key === 'sugars' && (
-                      <p className="mt-0.5 pl-4 text-[10px] text-zinc-500">
+                      <p className="mt-0.5 pl-4 text-[10px] text-[var(--text-muted)]">
                         Calculé selon l&apos;origine des sucres (0 % naturel, 50 % mixte, 100 % ajouté).
                       </p>
                     )}
                   </div>
 
-                  <label className="flex shrink-0 cursor-pointer items-center gap-2 rounded-xl border border-[#27272a] bg-zinc-950 px-2.5 py-1.5 text-[11px] font-medium text-zinc-200">
+                  <label className="flex shrink-0 cursor-pointer items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[11px] font-medium text-zinc-800 dark:text-zinc-200">
                     <input
                       type="checkbox"
                       checked={row.isAuto}
@@ -268,13 +268,13 @@ export function MacroTargetsModal({
                 </div>
 
                 {row.isAuto ? (
-                  <div className="rounded-2xl border border-[#27272a]/80 bg-zinc-950/70 px-3 py-2 text-xs font-medium tabular-nums text-zinc-300">
+                  <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-medium tabular-nums text-zinc-700 dark:text-zinc-300">
                     {formatAutoReadout(auto, meta.unit, meta.decimals)}
                   </div>
                 ) : (
                   <div className="grid grid-cols-2 gap-2.5">
-                    <label className="flex min-w-0 flex-col rounded-2xl border border-[#27272a] bg-zinc-950/80 px-3 py-2 focus-within:border-[#10b981]">
-                      <span className="text-[10px] font-semibold text-zinc-400">
+                    <label className="flex min-w-0 flex-col rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 focus-within:border-[#10b981]">
+                      <span className="text-[10px] font-semibold text-[var(--text-secondary)]">
                         Min (optionnel)
                       </span>
                       <input
@@ -285,11 +285,11 @@ export function MacroTargetsModal({
                           handleFieldChange(key, 'minText', e.target.value)
                         }
                         placeholder="Aucune"
-                        className="mt-0.5 w-full bg-transparent text-[16px] font-semibold tabular-nums text-white placeholder-zinc-600 outline-none"
+                        className="mt-0.5 w-full bg-transparent text-[16px] font-semibold tabular-nums text-[var(--text-primary)] placeholder-zinc-400 dark:placeholder-zinc-600 outline-none"
                       />
                     </label>
-                    <label className="flex min-w-0 flex-col rounded-2xl border border-[#27272a] bg-zinc-950/80 px-3 py-2 focus-within:border-[#10b981]">
-                      <span className="text-[10px] font-semibold text-zinc-400">
+                    <label className="flex min-w-0 flex-col rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 focus-within:border-[#10b981]">
+                      <span className="text-[10px] font-semibold text-[var(--text-secondary)]">
                         Max (optionnel)
                       </span>
                       <input
@@ -300,14 +300,14 @@ export function MacroTargetsModal({
                           handleFieldChange(key, 'maxText', e.target.value)
                         }
                         placeholder="Aucune"
-                        className="mt-0.5 w-full bg-transparent text-[16px] font-semibold tabular-nums text-white placeholder-zinc-600 outline-none"
+                        className="mt-0.5 w-full bg-transparent text-[16px] font-semibold tabular-nums text-[var(--text-primary)] placeholder-zinc-400 dark:placeholder-zinc-600 outline-none"
                       />
                     </label>
                   </div>
                 )}
 
                 {rowError && (
-                  <p className="text-[11px] font-medium text-red-400">
+                  <p className="text-[11px] font-medium text-red-600 dark:text-red-400">
                     {rowError}
                   </p>
                 )}
@@ -317,7 +317,7 @@ export function MacroTargetsModal({
         </div>
 
         {/* Sticky Footer */}
-        <footer className="shrink-0 border-t border-[#27272a] bg-[#0e0e12] px-3.5 pt-3 pb-[calc(env(safe-area-inset-bottom)+1rem)]">
+        <footer className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-card)] px-3.5 pt-3 pb-[calc(env(safe-area-inset-bottom)+1rem)]">
           <button
             type="button"
             onClick={handleSubmit}

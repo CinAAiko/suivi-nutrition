@@ -11,8 +11,9 @@ export const metadata: Metadata = {
     statusBarStyle: 'black-translucent',
   },
   icons: {
-    icon: '/icon.svg',
-    apple: '/icon.svg',
+    icon: [{ url: '/dvd-icon.svg', type: 'image/svg+xml', sizes: 'any' }],
+    shortcut: '/dvd-icon.svg',
+    apple: '/dvd-icon.svg',
   },
 };
 

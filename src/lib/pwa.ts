@@ -49,6 +49,21 @@ export const DEFAULT_PWA_ICONS: readonly PwaManifestIcon[] = [
   },
 ];
 
+export const DVD_PWA_ICONS: readonly PwaManifestIcon[] = [
+  {
+    src: '/dvd-icon.svg',
+    sizes: 'any',
+    type: 'image/svg+xml',
+    purpose: 'any',
+  },
+  {
+    src: '/dvd-icon-maskable.svg',
+    sizes: 'any',
+    type: 'image/svg+xml',
+    purpose: 'maskable',
+  },
+];
+
 export function createSubAppManifest({
   id,
   name,

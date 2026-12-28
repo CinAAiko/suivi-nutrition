@@ -1,8 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 import {
   DEFAULT_PWA_ICONS,
+  DVD_PWA_ICONS,
   createManifestResponse,
   createSubAppManifest,
 } from '../pwa';
@@ -115,7 +118,7 @@ describe('PORTAL_APPS', () => {
 });
 
 describe('DVD manifest route', () => {
-  it('serves a standalone manifest scoped to /dvd', async () => {
+  it('serves a standalone manifest scoped to /dvd with dedicated panda SVG icons', async () => {
     const response = getDvdManifest();
     assert.equal(
       response.headers.get('Content-Type'),
@@ -128,6 +131,18 @@ describe('DVD manifest route', () => {
     assert.equal(body.short_name, 'DVDthèque');
     assert.equal(body.display, 'standalone');
     assert.equal(body.theme_color, '#09090b');
+    assert.deepEqual(body.icons, DVD_PWA_ICONS);
+
+    const iconSvg = readFileSync(
+      resolve(process.cwd(), 'public/dvd-icon.svg'),
+      'utf8',
+    );
+    const maskableSvg = readFileSync(
+      resolve(process.cwd(), 'public/dvd-icon-maskable.svg'),
+      'utf8',
+    );
+    assert.ok(iconSvg.includes('xmlns="http://www.w3.org/2000/svg"'));
+    assert.ok(maskableSvg.includes('xmlns="http://www.w3.org/2000/svg"'));
   });
 });
 

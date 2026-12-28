@@ -13,6 +13,7 @@ import type {
   DvdItemInput,
   DvdItemWithDetails,
   DvdLocation,
+  DvdMember,
   DvdRoom,
 } from '@/lib/dvd/types';
 import { DvdItemFormFields } from './DvdItemFormFields';
@@ -22,6 +23,7 @@ interface DvdEditModalProps {
   item: DvdItemWithDetails | null;
   rooms: DvdRoom[];
   locations: DvdLocation[];
+  members?: DvdMember[];
   existingItems: DvdItemWithDetails[];
   suggestions: CatalogSuggestions;
   onClose: () => void;
@@ -34,6 +36,7 @@ export function DvdEditModal({
   item,
   rooms,
   locations,
+  members = [],
   existingItems,
   suggestions,
   onClose,
@@ -66,7 +69,11 @@ export function DvdEditModal({
     if (!item || !formValue || !formValue.title_fr.trim()) return null;
     const pool = existingItems.filter((it) => it.id !== item.id);
     const dup = findProbableDuplicate(
-      { title_fr: formValue.title_fr, year: formValue.year },
+      {
+        title_fr: formValue.title_fr,
+        year: formValue.year,
+        tmdb_id: formValue.tmdb_id,
+      },
       pool,
     );
     return dup ? `${dup.title_fr}${dup.year ? ` (${dup.year})` : ''}` : null;
@@ -84,6 +91,7 @@ export function DvdEditModal({
     const payload: DvdItemInput = {
       ...formValue,
       title_fr: formValue.title_fr.trim(),
+      is_exact: true,
       seasons: formValue.media_type === 'series' ? formValue.seasons : [],
     };
 
@@ -104,15 +112,15 @@ export function DvdEditModal({
           if (e.target === e.currentTarget) guard.requestClose();
         }}
       >
-        <div className="flex h-[100dvh] w-full flex-col overflow-hidden rounded-none border-0 bg-[#0e0e12] shadow-2xl sm:h-auto sm:max-h-[90vh] sm:max-w-lg sm:rounded-3xl sm:border sm:border-[#27272a] md:max-w-3xl">
+        <div className="flex h-[100dvh] w-full flex-col overflow-hidden rounded-none border-0 bg-[var(--bg-card)] shadow-2xl sm:h-auto sm:max-h-[90vh] sm:max-w-lg sm:rounded-3xl sm:border sm:border-[var(--border-subtle)] md:max-w-3xl">
           {/* Header sticky */}
-          <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-[#27272a] bg-[#0e0e12] px-4 py-3 safe-pt sm:pt-3 md:px-6">
-            <h2 className="text-base font-bold text-white">Modifier la fiche</h2>
+          <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-3 safe-pt sm:pt-3 md:px-6">
+            <h2 className="text-base font-bold text-[var(--text-primary)]">Modifier la fiche</h2>
             <button
               type="button"
               onClick={guard.requestClose}
               aria-label="Fermer"
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#27272a] bg-[#121216] text-zinc-400 hover:text-white"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             >
               <X className="h-4 w-4" />
             </button>
@@ -130,21 +138,23 @@ export function DvdEditModal({
                 onChange={setFormValue}
                 rooms={rooms}
                 locations={locations}
+                members={members}
                 suggestions={suggestions}
                 duplicateTitle={duplicateTitle}
-                showPresenceControls
+                mode="edit"
+                defaultDetailsCollapsed={true}
                 datalistId="dvd-directors-edit"
               />
             </form>
           </div>
 
           {/* Footer sticky */}
-          <div className="sticky bottom-0 z-10 border-t border-[#27272a] bg-[#0e0e12] px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] sm:pb-3 md:px-6">
+          <div className="sticky bottom-0 z-10 border-t border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] sm:pb-3 md:px-6">
             <div className="flex gap-2">
               <button
                 type="button"
                 onClick={guard.requestClose}
-                className="flex-1 rounded-2xl border border-[#27272a] bg-zinc-900 py-3 text-xs font-semibold text-zinc-200 hover:border-zinc-600"
+                className="flex-1 rounded-2xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 py-3 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:border-[var(--border-strong)]"
               >
                 Annuler
               </button>

@@ -1,6 +1,7 @@
 import { generateClientId } from '@/lib/nutrition';
 import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase';
 import { fetchAllRows, insertInChunks } from '@/lib/supabaseTransfer';
+import { normalizeOwnerMemberIds } from './domain';
 import {
   DVD_FORMATS,
   DVD_STORAGE_KEYS,
@@ -12,6 +13,7 @@ import {
   type DvdLocation,
   type DvdLogWatchPayload,
   type DvdMember,
+  type DvdOwnershipType,
   type DvdPermList,
   type DvdPermListItem,
   type DvdPermListWithDetails,
@@ -431,6 +433,10 @@ function normalizeItem(row: Record<string, unknown>): DvdItem {
       ownership === 'physical' && presence === 'loaned'
         ? normalizeNullableString(row.loaned_at)
         : null,
+    owner_member_ids: normalizeOwnerMemberIds(
+      row.owner_member_ids,
+      row.owner_member_id,
+    ),
     is_exact: typeof row.is_exact === 'boolean' ? row.is_exact : true,
     note: normalizeNullableString(row.note),
     created_at:
@@ -457,6 +463,10 @@ function normalizeSeason(row: Record<string, unknown>): DvdSeason {
     presence_status: presence,
     loaned_to: presence === 'loaned' ? normalizeNullableString(row.loaned_to) : null,
     loaned_at: presence === 'loaned' ? normalizeNullableString(row.loaned_at) : null,
+    owner_member_ids: normalizeOwnerMemberIds(
+      row.owner_member_ids,
+      row.owner_member_id,
+    ),
   };
 }
 
@@ -656,7 +666,8 @@ function sanitizeItemInputForDb(input: DvdItemInput) {
       isPhysical && presence === 'loaned'
         ? normalizeNullableString(input.loaned_at)
         : null,
-    is_exact: Boolean(input.is_exact),
+    owner_member_ids: normalizeOwnerMemberIds(input.owner_member_ids),
+    is_exact: true,
     note: normalizeNullableString(input.note),
   };
 }
@@ -681,6 +692,7 @@ function sanitizeSeasonInputs(seasons: DvdSeasonInput[]): DvdSeasonInput[] {
         s.presence_status === 'loaned' ? normalizeNullableString(s.loaned_to) : null,
       loaned_at:
         s.presence_status === 'loaned' ? normalizeNullableString(s.loaned_at) : null,
+      owner_member_ids: normalizeOwnerMemberIds(s.owner_member_ids),
     });
   }
   return Array.from(byNumber.values()).sort(
@@ -1337,6 +1349,7 @@ export async function createDvdItem(input: DvdItemInput): Promise<DvdItemWithDet
       presence_status: s.presence_status ?? null,
       loaned_to: s.loaned_to ?? null,
       loaned_at: s.loaned_at ?? null,
+      owner_member_ids: normalizeOwnerMemberIds(s.owner_member_ids),
     }));
     db.dvd_items.push(item);
     db.dvd_seasons.push(...createdSeasons);
@@ -1368,6 +1381,7 @@ export async function createDvdItem(input: DvdItemInput): Promise<DvdItemWithDet
           presence_status: s.presence_status ?? null,
           loaned_to: s.loaned_to ?? null,
           loaned_at: s.loaned_at ?? null,
+          owner_member_ids: normalizeOwnerMemberIds(s.owner_member_ids),
         })),
       )
       .select('*');
@@ -1446,6 +1460,11 @@ export async function updateDvdItem(
             match.loaned_to = ds.presence_status === 'loaned' ? ds.loaned_to ?? null : null;
             match.loaned_at = ds.presence_status === 'loaned' ? ds.loaned_at ?? null : null;
           }
+          if (ds.owner_member_ids !== undefined) {
+            match.owner_member_ids = normalizeOwnerMemberIds(
+              ds.owner_member_ids,
+            );
+          }
           nextSeasons.push(match);
         } else {
           const created: DvdSeason = {
@@ -1460,6 +1479,7 @@ export async function updateDvdItem(
             presence_status: ds.presence_status ?? null,
             loaned_to: ds.loaned_to ?? null,
             loaned_at: ds.loaned_at ?? null,
+            owner_member_ids: normalizeOwnerMemberIds(ds.owner_member_ids),
           };
           keptIds.add(created.id);
           db.dvd_seasons.push(created);
@@ -1549,6 +1569,11 @@ export async function updateDvdItem(
           payload.loaned_to = ds.presence_status === 'loaned' ? ds.loaned_to ?? null : null;
           payload.loaned_at = ds.presence_status === 'loaned' ? ds.loaned_at ?? null : null;
         }
+        if (ds.owner_member_ids !== undefined) {
+          payload.owner_member_ids = normalizeOwnerMemberIds(
+            ds.owner_member_ids,
+          );
+        }
         toUpdate.push({ id: match.id, payload, episodeCount: ds.episode_count });
       } else {
         toInsert.push({
@@ -1562,6 +1587,7 @@ export async function updateDvdItem(
           presence_status: ds.presence_status ?? null,
           loaned_to: ds.loaned_to ?? null,
           loaned_at: ds.loaned_at ?? null,
+          owner_member_ids: normalizeOwnerMemberIds(ds.owner_member_ids),
         });
       }
     }
@@ -1704,6 +1730,146 @@ export async function updateDvdSeasonPresence(
     .single();
   if (error) throw error;
   return normalizeSeason(data as Record<string, unknown>);
+}
+
+export async function updateDvdSeasonOwners(
+  seasonId: string,
+  ownerMemberIds: string[],
+): Promise<DvdSeason> {
+  const payload = {
+    owner_member_ids: normalizeOwnerMemberIds(ownerMemberIds),
+  };
+
+  const sb = getSupabaseClient();
+  if (!sb) {
+    const db = readLocalDb();
+    const target = db.dvd_seasons.find((s) => s.id === seasonId);
+    if (!target) throw new Error('Saison introuvable.');
+    target.owner_member_ids = [...payload.owner_member_ids];
+    writeLocalDb(db);
+    return { ...target };
+  }
+
+  const { data, error } = await sb
+    .from('dvd_seasons')
+    .update(payload)
+    .eq('id', seasonId)
+    .select('*')
+    .single();
+  if (error) throw formatSupabaseError('dvd_seasons', error);
+  return normalizeSeason(data as Record<string, unknown>);
+}
+
+export interface DvdOwnershipPatch {
+  ownership_type: DvdOwnershipType;
+  source_note?: string | null;
+  location_id?: string | null;
+  shelf_level?: number | null;
+  preserve_presence?: boolean;
+  reset_seasons_presence?: boolean;
+}
+
+/**
+ * Switches an item between 'physical' and 'streaming_only' (or updates its
+ * physical location) without altering dvd_watches (history, ratings, comments
+ * remain untouched).
+ * - To 'physical': clears source_note, optionally sets location_id/shelf_level,
+ *   and sets presence_status = 'on_shelf' unless preserve_presence is true.
+ * - To 'streaming_only': resets location/shelf/presence/loan fields on the item
+ *   and (unless reset_seasons_presence === false) on all linked dvd_seasons.
+ */
+export async function updateDvdItemOwnership(
+  itemId: string,
+  patch: DvdOwnershipPatch,
+): Promise<DvdItem> {
+  const now = new Date().toISOString();
+  const isStreaming = patch.ownership_type === 'streaming_only';
+  const shouldResetSeasons =
+    isStreaming && patch.reset_seasons_presence !== false;
+
+  const normalizedLocId =
+    patch.location_id !== undefined
+      ? normalizeNullableString(patch.location_id)
+      : undefined;
+  const normalizedShelfLevel =
+    patch.location_id !== undefined
+      ? normalizedLocId &&
+        typeof patch.shelf_level === 'number' &&
+        Number.isFinite(patch.shelf_level) &&
+        patch.shelf_level >= 1
+        ? Math.round(patch.shelf_level)
+        : null
+      : undefined;
+
+  const itemPayload: Record<string, unknown> = isStreaming
+    ? {
+        ownership_type: 'streaming_only',
+        source_note: normalizeNullableString(patch.source_note),
+        location_id: null,
+        shelf_level: null,
+        presence_status: 'on_shelf',
+        loaned_to: null,
+        loaned_at: null,
+        updated_at: now,
+      }
+    : {
+        ownership_type: 'physical',
+        source_note: null,
+        ...(normalizedLocId !== undefined
+          ? { location_id: normalizedLocId, shelf_level: normalizedShelfLevel }
+          : {}),
+        ...(!patch.preserve_presence
+          ? {
+              presence_status: 'on_shelf',
+              loaned_to: null,
+              loaned_at: null,
+            }
+          : {}),
+        updated_at: now,
+      };
+
+  const seasonResetPayload = {
+    location_id: null,
+    shelf_level: null,
+    presence_status: null,
+    loaned_to: null,
+    loaned_at: null,
+  };
+
+  const sb = getSupabaseClient();
+  if (!sb) {
+    const db = readLocalDb();
+    const target = db.dvd_items.find((it) => it.id === itemId);
+    if (!target) throw new Error('Œuvre introuvable.');
+    Object.assign(target, itemPayload);
+    if (shouldResetSeasons) {
+      for (const season of db.dvd_seasons) {
+        if (season.item_id === itemId) {
+          Object.assign(season, seasonResetPayload);
+        }
+      }
+    }
+    writeLocalDb(db);
+    return { ...target };
+  }
+
+  const { data, error } = await sb
+    .from('dvd_items')
+    .update(itemPayload)
+    .eq('id', itemId)
+    .select('*')
+    .single();
+  if (error) throw error;
+
+  if (shouldResetSeasons) {
+    const { error: seasonsError } = await sb
+      .from('dvd_seasons')
+      .update(seasonResetPayload)
+      .eq('item_id', itemId);
+    if (seasonsError) throw seasonsError;
+  }
+
+  return normalizeItem(data as Record<string, unknown>);
 }
 
 export async function deleteDvdItem(id: string): Promise<void> {
@@ -2918,7 +3084,7 @@ export async function addWishlistItem(
 
 export async function updateWishlistItem(
   id: string,
-  patch: Partial<Omit<DvdWishlistInput, 'added_by_member_id'>>,
+  patch: Partial<DvdWishlistInput>,
 ): Promise<DvdWishlistItem> {
   const payload: Record<string, unknown> = {};
   if (patch.title_fr !== undefined) {
@@ -2967,6 +3133,11 @@ export async function updateWishlistItem(
   }
   if (patch.note !== undefined) {
     payload.note = normalizeNullableString(patch.note);
+  }
+  if (patch.added_by_member_id !== undefined) {
+    payload.added_by_member_id = normalizeNullableString(
+      patch.added_by_member_id,
+    );
   }
 
   const sb = getSupabaseClient();

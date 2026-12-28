@@ -56,7 +56,7 @@ export function PinGate({ children }: PinGateProps) {
 
   if (!ready) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#09090b] text-zinc-500">
+      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-app)] text-[var(--text-muted)]">
         Chargement...
       </div>
     );
@@ -67,13 +67,13 @@ export function PinGate({ children }: PinGateProps) {
   }
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-[#09090b] px-6 text-zinc-100">
-      <div className="w-full max-w-xs rounded-3xl border border-[#27272a] bg-[#121216] p-6 text-center shadow-2xl">
-        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#10b981]/15 text-[#10b981]">
+    <div className="flex min-h-screen flex-col items-center justify-center bg-[var(--bg-app)] px-6 text-[var(--text-primary)]">
+      <div className="w-full max-w-xs rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-6 text-center shadow-2xl">
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#10b981]/15 text-emerald-700 dark:text-[#10b981]">
           <Lock className="h-6 w-6" />
         </div>
         <h1 className="text-lg font-semibold">Accès Famille</h1>
-        <p className="mt-1 text-xs text-zinc-400">
+        <p className="mt-1 text-xs text-[var(--text-secondary)]">
           Saisissez le code PIN à 4 chiffres (mémorisé sur cet appareil).
         </p>
 
@@ -84,13 +84,13 @@ export function PinGate({ children }: PinGateProps) {
               className={`h-3.5 w-3.5 rounded-full border transition-all ${
                 idx < pin.length
                   ? 'border-[#10b981] bg-[#10b981] scale-110'
-                  : 'border-zinc-700 bg-zinc-900'
+                  : 'border-[var(--border-strong)] bg-zinc-100 dark:bg-zinc-900'
               }`}
             />
           ))}
         </div>
 
-        {error && <p className="mb-3 text-xs font-medium text-red-400">{error}</p>}
+        {error && <p className="mb-3 text-xs font-medium text-red-600 dark:text-red-400">{error}</p>}
 
         <div className="grid grid-cols-3 gap-3">
           {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
@@ -98,7 +98,7 @@ export function PinGate({ children }: PinGateProps) {
               key={d}
               type="button"
               onClick={() => handleDigit(d)}
-              className="flex h-14 items-center justify-center rounded-2xl border border-[#27272a] bg-zinc-900/80 text-xl font-semibold transition active:scale-95 active:bg-zinc-800"
+              className="flex h-14 items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900/80 text-xl font-semibold transition active:scale-95 active:bg-zinc-200 dark:active:bg-zinc-200 dark:bg-zinc-800"
             >
               {d}
             </button>
@@ -107,7 +107,7 @@ export function PinGate({ children }: PinGateProps) {
           <button
             type="button"
             onClick={() => handleDigit('0')}
-            className="flex h-14 items-center justify-center rounded-2xl border border-[#27272a] bg-zinc-900/80 text-xl font-semibold transition active:scale-95 active:bg-zinc-800"
+            className="flex h-14 items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900/80 text-xl font-semibold transition active:scale-95 active:bg-zinc-200 dark:active:bg-zinc-200 dark:bg-zinc-800"
           >
             0
           </button>
@@ -115,7 +115,7 @@ export function PinGate({ children }: PinGateProps) {
             type="button"
             onClick={handleBackspace}
             aria-label="Effacer"
-            className="flex h-14 items-center justify-center rounded-2xl border border-[#27272a] bg-zinc-900/50 text-zinc-400 transition active:scale-95 active:bg-zinc-800"
+            className="flex h-14 items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900/50 text-[var(--text-secondary)] transition active:scale-95 active:bg-zinc-200 dark:active:bg-zinc-200 dark:bg-zinc-800"
           >
             <Delete className="h-5 w-5" />
           </button>

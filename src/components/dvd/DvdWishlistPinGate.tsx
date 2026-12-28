@@ -63,8 +63,8 @@ export function DvdWishlistPinGate({
 
   if (!activeMember) {
     return (
-      <div className="mx-auto max-w-md rounded-3xl border border-[#27272a] bg-[#121216] p-6 text-center">
-        <p className="text-sm text-zinc-300">Aucun membre actif sélectionné.</p>
+      <div className="mx-auto max-w-md rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-6 text-center">
+        <p className="text-sm text-zinc-700 dark:text-zinc-300">Aucun membre actif sélectionné.</p>
         <button
           type="button"
           onClick={onBackToLibrary}
@@ -81,9 +81,9 @@ export function DvdWishlistPinGate({
   if (!requiredPin) {
     return (
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#f59e0b]/35 bg-[#f59e0b]/10 px-3.5 py-2.5 text-xs text-amber-200">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#f59e0b]/35 bg-[#f59e0b]/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200">
           <div className="flex items-center gap-2">
-            <ShieldAlert className="h-4 w-4 shrink-0 text-[#f59e0b]" />
+            <ShieldAlert className="h-4 w-4 shrink-0 text-amber-700 dark:text-[#f59e0b]" />
             <span>
               Définis un PIN à 4 chiffres dans Réglages pour protéger tes
               surprises.
@@ -92,7 +92,7 @@ export function DvdWishlistPinGate({
           <button
             type="button"
             onClick={onOpenSettings}
-            className="shrink-0 rounded-xl border border-[#f59e0b]/50 bg-black/30 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-black/50"
+            className="shrink-0 rounded-xl border border-[#f59e0b]/50 bg-white/80 px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-white dark:bg-black/30 dark:text-amber-200 dark:hover:bg-black/50"
           >
             Ouvrir Réglages
           </button>
@@ -127,19 +127,19 @@ export function DvdWishlistPinGate({
     <div className="mx-auto flex min-h-[60vh] max-w-sm items-center justify-center py-6">
       <form
         onSubmit={handleSubmit}
-        className="w-full space-y-5 rounded-3xl border border-[#27272a] bg-[#121216] p-6 text-center shadow-2xl"
+        className="w-full space-y-5 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-6 text-center shadow-2xl"
       >
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-[#f59e0b]/40 bg-[#f59e0b]/15 text-[#f59e0b]">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-[#f59e0b]/40 bg-[#f59e0b]/15 text-amber-700 dark:text-[#f59e0b]">
           <Lock className="h-6 w-6" />
         </div>
 
         <div className="space-y-1">
-          <h2 className="text-base font-bold text-white">
+          <h2 className="text-base font-bold text-[var(--text-primary)]">
             Wishlist protégée
           </h2>
-          <p className="text-xs text-zinc-400">
+          <p className="text-xs text-[var(--text-secondary)]">
             Saisissez le code PIN à 4 chiffres de{' '}
-            <span className="inline-flex items-center gap-1 font-semibold text-white">
+            <span className="inline-flex items-center gap-1 font-semibold text-[var(--text-primary)]">
               <span
                 className="inline-block h-2 w-2 rounded-full"
                 style={{ backgroundColor: activeMember.color }}
@@ -163,10 +163,10 @@ export function DvdWishlistPinGate({
             }}
             placeholder="••••"
             aria-label="Code PIN Wishlist à 4 chiffres"
-            className="w-full rounded-2xl border border-[#27272a] bg-zinc-950 px-4 py-3 text-center font-mono text-[16px] tracking-[0.5em] text-white placeholder:tracking-normal placeholder:text-zinc-600 focus:border-[#f59e0b] focus:outline-none"
+            className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 text-center font-mono text-[16px] tracking-[0.5em] text-[var(--text-primary)] placeholder:tracking-normal placeholder:text-zinc-400 dark:text-zinc-600 focus:border-[#f59e0b] focus:outline-none"
           />
           {error && (
-            <p className="text-xs font-medium text-red-400" role="alert">
+            <p className="text-xs font-medium text-red-600 dark:text-red-400" role="alert">
               {error}
             </p>
           )}
@@ -185,7 +185,7 @@ export function DvdWishlistPinGate({
           <button
             type="button"
             onClick={onBackToLibrary}
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded-2xl border border-[#27272a] bg-zinc-900 py-2.5 text-xs font-semibold text-zinc-300 hover:border-zinc-600 hover:text-white"
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 py-2.5 text-xs font-semibold text-zinc-700 dark:text-zinc-300 hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Retour à la DVDthèque

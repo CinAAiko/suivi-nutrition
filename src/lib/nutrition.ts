@@ -8,10 +8,17 @@ import type {
   Macros,
   MealItem,
   NormalizedManualDraft,
+  PastMealItemRow,
   RecipeWithItems,
   RefBasis,
   SugarSource,
 } from '@/types';
+import {
+  getSearchRelevanceScore,
+  matchesAllTokens,
+  normalizeSearchText,
+  tokenizeQuery,
+} from './nutritionSearch';
 
 export const MAX_FOOD_DEFAULT_LABEL_LENGTH = 40;
 
@@ -645,9 +652,8 @@ export function filterAndSortFoods(
   foods: ReadonlyArray<Food>,
   { query, category, foodType, sort }: FilterAndSortFoodsOptions,
 ): Food[] {
-  const q = query.trim().toLowerCase();
   const filtered = foods.filter((food) => {
-    const matchesQuery = !q || food.name.toLowerCase().includes(q);
+    const matchesQuery = matchesAllTokens(food.name, query);
     const matchesCategory =
       category === 'Tous' || food.categories.includes(category);
     const matchesType = foodType === 'all' || food.food_type === foodType;
@@ -816,4 +822,205 @@ export function applyManualMacroEdit<
         ? macros
         : { ...ZERO_MACROS },
   };
+}
+
+export const CATALOG_MAX_VISIBLE = 7;
+
+export type CatalogEntry =
+  | { kind: 'food'; food: Food }
+  | { kind: 'recipe'; recipe: RecipeWithItems };
+
+export interface CatalogLastConsumedMaps {
+  foodLastConsumed: Map<string, string>;
+  recipeLastConsumed: Map<string, string>;
+}
+
+export function normalizeCatalogSearchText(text: string): string {
+  return normalizeSearchText(text);
+}
+
+function parseTimestampMs(iso: string | null | undefined): number {
+  if (!iso) return -Infinity;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : -Infinity;
+}
+
+function compareDescTimestamp(a: number, b: number): number {
+  if (a === b) return 0;
+  return b > a ? 1 : -1;
+}
+
+export function buildLastConsumedMaps(
+  rows: ReadonlyArray<Pick<PastMealItemRow, 'food_id' | 'recipe_id' | 'consumed_at'>>,
+): CatalogLastConsumedMaps {
+  const foodLastConsumed = new Map<string, string>();
+  const recipeLastConsumed = new Map<string, string>();
+
+  const setIfNewer = (map: Map<string, string>, id: string, consumedAt: string) => {
+    if (!consumedAt) return;
+    const existing = map.get(id);
+    if (!existing) {
+      map.set(id, consumedAt);
+      return;
+    }
+    const nextMs = parseTimestampMs(consumedAt);
+    const prevMs = parseTimestampMs(existing);
+    if (nextMs !== -Infinity || prevMs !== -Infinity) {
+      if (nextMs > prevMs) map.set(id, consumedAt);
+    } else if (consumedAt > existing) {
+      map.set(id, consumedAt);
+    }
+  };
+
+  for (const row of rows) {
+    if (row.food_id) setIfNewer(foodLastConsumed, row.food_id, row.consumed_at);
+    if (row.recipe_id) setIfNewer(recipeLastConsumed, row.recipe_id, row.consumed_at);
+  }
+
+  return { foodLastConsumed, recipeLastConsumed };
+}
+
+export function scoreCatalogMatch(
+  name: string,
+  normalizedQuery: string,
+  _queryWords?: readonly string[],
+): number | null {
+  void _queryWords;
+  const score = getSearchRelevanceScore(name, normalizedQuery);
+  return score > 0 ? score : null;
+}
+
+export function getRankedCatalogEntries(params: {
+  foods: readonly Food[];
+  recipes: readonly RecipeWithItems[];
+  query: string;
+  lastConsumed: CatalogLastConsumedMaps;
+  limit?: number;
+}): { items: CatalogEntry[]; totalMatches: number; isSearching: boolean } {
+  const limit = params.limit ?? CATALOG_MAX_VISIBLE;
+  const isSearching = tokenizeQuery(params.query).length > 0;
+
+  type RankedEntry = {
+    entry: CatalogEntry;
+    name: string;
+    score: number;
+    lastConsumedMs: number;
+    catalogDateMs: number;
+  };
+
+  const candidates: RankedEntry[] = [];
+
+  for (const recipe of params.recipes) {
+    const score = isSearching
+      ? getSearchRelevanceScore(recipe.name, params.query)
+      : 0;
+    if (isSearching && score === 0) continue;
+    candidates.push({
+      entry: { kind: 'recipe', recipe },
+      name: recipe.name,
+      score,
+      lastConsumedMs: parseTimestampMs(
+        params.lastConsumed.recipeLastConsumed.get(recipe.id),
+      ),
+      catalogDateMs: parseTimestampMs(recipe.updated_at || recipe.created_at),
+    });
+  }
+
+  for (const food of params.foods) {
+    const score = isSearching
+      ? getSearchRelevanceScore(food.name, params.query)
+      : 0;
+    if (isSearching && score === 0) continue;
+    candidates.push({
+      entry: { kind: 'food', food },
+      name: food.name,
+      score,
+      lastConsumedMs: parseTimestampMs(
+        params.lastConsumed.foodLastConsumed.get(food.id),
+      ),
+      catalogDateMs: parseTimestampMs(food.created_at),
+    });
+  }
+
+  candidates.sort((a, b) => {
+    if (isSearching && a.score !== b.score) {
+      return b.score - a.score;
+    }
+    const lastDiff = compareDescTimestamp(a.lastConsumedMs, b.lastConsumedMs);
+    if (lastDiff !== 0) return lastDiff;
+    const catDiff = compareDescTimestamp(a.catalogDateMs, b.catalogDateMs);
+    if (catDiff !== 0) return catDiff;
+    return a.name.localeCompare(b.name, 'fr');
+  });
+
+  return {
+    items: candidates.slice(0, limit).map((c) => c.entry),
+    totalMatches: candidates.length,
+    isSearching,
+  };
+}
+
+export const MEAL_TITLE_SUGGESTIONS = [
+  'Petit-déjeuner',
+  'Déjeuner',
+  'Dîner',
+  'Collation',
+  'Goûter',
+] as const;
+
+export const AUTO_MEAL_TITLES = [
+  'Petit-déjeuner',
+  'Déjeuner',
+  'Dîner',
+] as const;
+
+export type AutoMealTitle = (typeof AUTO_MEAL_TITLES)[number];
+
+export function getDefaultMealTitleForTime(timeHHmm: string): AutoMealTitle {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(timeHHmm.trim());
+  if (!match) return 'Dîner';
+  const hours = Number.parseInt(match[1], 10);
+  const minutes = Number.parseInt(match[2], 10);
+  if (
+    !Number.isFinite(hours) ||
+    !Number.isFinite(minutes) ||
+    hours < 0 ||
+    hours > 23 ||
+    minutes < 0 ||
+    minutes > 59
+  ) {
+    return 'Dîner';
+  }
+  const totalMinutes = hours * 60 + minutes;
+  if (totalMinutes >= 3 * 60 && totalMinutes <= 11 * 60 + 29) {
+    return 'Petit-déjeuner';
+  }
+  if (totalMinutes >= 11 * 60 + 30 && totalMinutes <= 16 * 60 + 59) {
+    return 'Déjeuner';
+  }
+  return 'Dîner';
+}
+
+export function isAutoMealTitle(title: string): boolean {
+  const trimmed = title.trim();
+  if (!trimmed) return true;
+  return (AUTO_MEAL_TITLES as readonly string[]).includes(trimmed);
+}
+
+export function normalizeMealTitleQuery(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[-–—]+/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+export function filterMealTitleSuggestions(query: string): string[] {
+  const normQuery = normalizeMealTitleQuery(query);
+  if (!normQuery) return [...MEAL_TITLE_SUGGESTIONS];
+  return MEAL_TITLE_SUGGESTIONS.filter((suggestion) =>
+    normalizeMealTitleQuery(suggestion).includes(normQuery),
+  );
 }

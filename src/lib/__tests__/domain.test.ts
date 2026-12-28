@@ -13,20 +13,27 @@ import {
   areUnitsCompatibleForProRata,
   buildAnchorFromQuantityAndMacros,
   buildDraftMealItemFromFood,
+  buildLastConsumedMaps,
   buildMealItemsFromRecipe,
   calculateProRataMacros,
   computeAddedSugars,
   computeFoodCascadeMacros,
   computeRecipeStats,
   filterAndSortFoods,
+  filterMealTitleSuggestions,
   formatFoodDefaultBadge,
+  getDefaultMealTitleForTime,
   getDefaultQuantityForFood,
+  getRankedCatalogEntries,
+  isAutoMealTitle,
+  normalizeCatalogSearchText,
   normalizeFoodDefaults,
   normalizeFoodType,
   normalizePastItemToManualDraft,
   parseDecimalInput,
   rescaleItemMacros,
   resolveItemMacroAnchor,
+  scoreCatalogMatch,
   sumAddedSugars,
   updateDraftItemQuantity,
 } from '../nutrition';
@@ -2073,5 +2080,193 @@ describe('food default_quantity & default_label', () => {
       AI_FOOD_JSON_PROMPT,
       /vitamin|iron|calcium|magnesium|zinc/i,
     );
+  });
+});
+
+describe('catalog top 7 recent & relevance search', () => {
+  const makeFood = (id: string, name: string, created_at: string): Food => ({
+    id,
+    name,
+    food_type: 'solid',
+    categories: [],
+    ref_basis: 'per_100',
+    sugar_source: 'added',
+    default_quantity: null,
+    default_label: null,
+    protein: 0,
+    calories: 100,
+    carbs: 10,
+    sugars: 0,
+    fat: 0,
+    saturated_fat: 0,
+    fiber: 0,
+    salt: 0,
+    created_at,
+  });
+
+  const makeRecipe = (
+    id: string,
+    name: string,
+    created_at: string,
+    updated_at: string,
+  ): RecipeWithItems => ({
+    id,
+    name,
+    categories: [],
+    servings: 1,
+    total_weight_g: null,
+    is_liquid: false,
+    note: null,
+    created_at,
+    updated_at,
+    items: [],
+  });
+
+  it('normalizes accents, case, and whitespace', () => {
+    assert.equal(normalizeCatalogSearchText('  Écrasé   de  Pâtes '), 'ecrase de pates');
+    assert.equal(normalizeCatalogSearchText('Crème brûlée'), 'creme brulee');
+  });
+
+  it('keeps the most recent consumed_at per food_id and recipe_id', () => {
+    const maps = buildLastConsumedMaps([
+      { food_id: 'f1', recipe_id: null, consumed_at: '2026-12-20T12:00:00Z' },
+      { food_id: 'f1', recipe_id: null, consumed_at: '2026-12-25T18:00:00Z' },
+      { food_id: 'f1', recipe_id: null, consumed_at: '2026-12-22T08:00:00Z' },
+      { food_id: null, recipe_id: 'r1', consumed_at: '2026-12-24T19:00:00Z' },
+    ]);
+    assert.equal(maps.foodLastConsumed.get('f1'), '2026-12-25T18:00:00Z');
+    assert.equal(maps.recipeLastConsumed.get('r1'), '2026-12-24T19:00:00Z');
+  });
+
+  it('caps default list to 7: recently consumed first, then newest catalog entries', () => {
+    const foods = [
+      makeFood('f1', 'Pomme', '2026-01-01T00:00:00Z'),
+      makeFood('f2', 'Banane', '2026-01-02T00:00:00Z'),
+      makeFood('f3', 'Skyr', '2026-01-03T00:00:00Z'),
+      makeFood('f4', 'Riz', '2026-01-04T00:00:00Z'),
+      makeFood('f5', 'Poulet', '2026-01-05T00:00:00Z'),
+      makeFood('f6', 'Avoine', '2026-01-06T00:00:00Z'),
+      makeFood('f7', 'Noix', '2026-01-07T00:00:00Z'),
+      makeFood('f8', 'Oeuf', '2026-01-08T00:00:00Z'),
+    ];
+    const recipes = [
+      makeRecipe('r1', 'Bol protéiné', '2026-01-01T00:00:00Z', '2026-01-10T00:00:00Z'),
+    ];
+    const lastConsumed = buildLastConsumedMaps([
+      { food_id: 'f1', recipe_id: null, consumed_at: '2026-12-27T12:00:00Z' },
+      { food_id: null, recipe_id: 'r1', consumed_at: '2026-12-26T12:00:00Z' },
+      { food_id: 'f2', recipe_id: null, consumed_at: '2026-12-25T12:00:00Z' },
+    ]);
+
+    const res = getRankedCatalogEntries({ foods, recipes, query: '', lastConsumed });
+    assert.equal(res.isSearching, false);
+    assert.equal(res.items.length, 7);
+    assert.equal(res.totalMatches, 9);
+    const ids = res.items.map((e) => (e.kind === 'food' ? e.food.id : e.recipe.id));
+    assert.deepEqual(ids, ['f1', 'r1', 'f2', 'f8', 'f7', 'f6', 'f5']);
+  });
+
+  it('scores matches (100 > 80 > 60 > 40), supports accent-insensitive multi-word out-of-order, and breaks ties', () => {
+    assert.equal(scoreCatalogMatch('Crème', 'creme', ['creme']), 100);
+    assert.equal(scoreCatalogMatch('Crème fraîche', 'creme', ['creme']), 80);
+    assert.equal(scoreCatalogMatch('Yaourt crème', 'creme', ['creme']), 60);
+    assert.equal(scoreCatalogMatch('Tarte aux pommes', 'pomme tarte', ['pomme', 'tarte']), 60);
+    assert.equal(scoreCatalogMatch('Lasagnespates', 'pates', ['pates']), 40);
+    assert.equal(scoreCatalogMatch('Banane', 'pomme', ['pomme']), null);
+
+    const foods = [
+      makeFood('exact', 'Pâtes', '2026-01-01T00:00:00Z'),
+      makeFood('prefix', 'Pâtes complètes', '2026-01-02T00:00:00Z'),
+      makeFood('word', 'Salade de pâtes', '2026-01-03T00:00:00Z'),
+      makeFood('multi', 'Gratin tomate pates fromage', '2026-01-04T00:00:00Z'),
+      makeFood('contains', 'Lasagnespates', '2026-01-05T00:00:00Z'),
+    ];
+    const lastConsumed = buildLastConsumedMaps([]);
+
+    const single = getRankedCatalogEntries({
+      foods,
+      recipes: [],
+      query: 'pates',
+      lastConsumed,
+    });
+    assert.equal(single.isSearching, true);
+    assert.deepEqual(
+      single.items.map((e) => (e.kind === 'food' ? e.food.id : e.recipe.id)),
+      ['exact', 'prefix', 'multi', 'word', 'contains'],
+    );
+
+    const multi = getRankedCatalogEntries({
+      foods,
+      recipes: [],
+      query: 'fromage pâtes',
+      lastConsumed,
+    });
+    assert.deepEqual(
+      multi.items.map((e) => (e.kind === 'food' ? e.food.id : e.recipe.id)),
+      ['multi'],
+    );
+  });
+
+  it('breaks equal relevance ties by last_consumed_at, then catalog date, then fr alphabetical', () => {
+    const foods = [
+      makeFood('old', 'Pomme bio', '2026-01-01T00:00:00Z'),
+      makeFood('consumed', 'Pomme gala', '2026-01-01T00:00:00Z'),
+      makeFood('newer', 'Pomme verte', '2026-02-01T00:00:00Z'),
+      makeFood('alpha_b', 'Pomme B', '2026-01-01T00:00:00Z'),
+      makeFood('alpha_a', 'Pomme A', '2026-01-01T00:00:00Z'),
+    ];
+    const lastConsumed = buildLastConsumedMaps([
+      { food_id: 'consumed', recipe_id: null, consumed_at: '2026-12-27T10:00:00Z' },
+    ]);
+    const res = getRankedCatalogEntries({
+      foods,
+      recipes: [],
+      query: 'pomme',
+      lastConsumed,
+    });
+    assert.deepEqual(
+      res.items.map((e) => (e.kind === 'food' ? e.food.id : e.recipe.id)),
+      ['consumed', 'newer', 'alpha_a', 'alpha_b', 'old'],
+    );
+  });
+});
+
+describe('meal title time defaults & suggestions', () => {
+  it('returns the exact default title for all time boundaries', () => {
+    assert.equal(getDefaultMealTitleForTime('00:00'), 'Dîner');
+    assert.equal(getDefaultMealTitleForTime('02:59'), 'Dîner');
+    assert.equal(getDefaultMealTitleForTime('03:00'), 'Petit-déjeuner');
+    assert.equal(getDefaultMealTitleForTime('11:29'), 'Petit-déjeuner');
+    assert.equal(getDefaultMealTitleForTime('11:30'), 'Déjeuner');
+    assert.equal(getDefaultMealTitleForTime('16:59'), 'Déjeuner');
+    assert.equal(getDefaultMealTitleForTime('17:00'), 'Dîner');
+    assert.equal(getDefaultMealTitleForTime('23:59'), 'Dîner');
+  });
+
+  it('distinguishes automatic meal titles from custom titles', () => {
+    assert.equal(isAutoMealTitle(''), true);
+    assert.equal(isAutoMealTitle('   '), true);
+    assert.equal(isAutoMealTitle('Petit-déjeuner'), true);
+    assert.equal(isAutoMealTitle('Déjeuner'), true);
+    assert.equal(isAutoMealTitle('Dîner'), true);
+    assert.equal(isAutoMealTitle('Collation'), false);
+    assert.equal(isAutoMealTitle('Goûter'), false);
+    assert.equal(isAutoMealTitle('Resto italien'), false);
+  });
+
+  it('filters meal title suggestions ignoring case, accents, and hyphens', () => {
+    assert.deepEqual(filterMealTitleSuggestions(''), [
+      'Petit-déjeuner',
+      'Déjeuner',
+      'Dîner',
+      'Collation',
+      'Goûter',
+    ]);
+    assert.deepEqual(filterMealTitleSuggestions('diner'), ['Dîner']);
+    assert.deepEqual(filterMealTitleSuggestions('GOUTER'), ['Goûter']);
+    assert.deepEqual(filterMealTitleSuggestions('petit dejeuner'), [
+      'Petit-déjeuner',
+    ]);
+    assert.deepEqual(filterMealTitleSuggestions('Resto italien'), []);
   });
 });

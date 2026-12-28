@@ -154,14 +154,14 @@ export function MealHistoryTab({
 
   if (meals.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-[#27272a] bg-[#121216] px-6 py-12 text-center">
-        <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#10b981]/15 text-[#10b981]">
+      <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-card)] px-6 py-12 text-center">
+        <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#10b981]/15 text-emerald-700 dark:text-[#10b981]">
           <History className="h-6 w-6" />
         </div>
-        <p className="text-sm font-semibold text-white">
+        <p className="text-sm font-semibold text-[var(--text-primary)]">
           Aucun repas enregistré
         </p>
-        <p className="mt-1 max-w-xs text-xs text-zinc-400">
+        <p className="mt-1 max-w-xs text-xs text-[var(--text-secondary)]">
           Composez votre premier repas dans l&apos;onglet Repas &amp; Aliments
           pour démarrer votre historique.
         </p>
@@ -176,10 +176,10 @@ export function MealHistoryTab({
         return (
           <section key={localDate} className="space-y-2.5">
             <div className="flex items-baseline justify-between gap-2 px-1">
-              <h2 className="text-sm font-bold capitalize text-white">
+              <h2 className="text-sm font-bold capitalize text-[var(--text-primary)]">
                 {formatFrenchLongDate(localDate)}
               </h2>
-              <span className="shrink-0 text-[11px] font-semibold tabular-nums text-zinc-400">
+              <span className="shrink-0 text-[11px] font-semibold tabular-nums text-[var(--text-secondary)]">
                 {formatNumber(dayTotal.calories, 0)} kcal
               </span>
             </div>
@@ -194,27 +194,27 @@ export function MealHistoryTab({
                 return (
                   <article
                     key={meal.id}
-                    className="space-y-3 rounded-3xl border border-[#27272a] bg-[#121216] p-4"
+                    className="space-y-3 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-4"
                   >
                     {/* Header de la carte repas */}
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
-                          <span className="shrink-0 text-xs font-bold tabular-nums text-[#10b981]">
+                          <span className="shrink-0 text-xs font-bold tabular-nums text-emerald-700 dark:text-[#10b981]">
                             {extractLocalTime(meal.consumed_at)}
                           </span>
-                          <h3 className="truncate text-sm font-semibold text-white">
+                          <h3 className="truncate text-sm font-semibold text-[var(--text-primary)]">
                             {displayTitle}
                           </h3>
                         </div>
                         <div className="mt-1 flex items-center gap-1.5">
                           {mealIsExact ? (
-                            <span className="inline-flex items-center gap-0.5 rounded-full bg-[#10b981]/15 px-2 py-0.5 text-[10px] font-semibold text-[#10b981]">
+                            <span className="inline-flex items-center gap-0.5 rounded-full bg-[#10b981]/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-[#10b981]">
                               <Check className="h-2.5 w-2.5" />
                               Sûr
                             </span>
                           ) : (
-                            <span className="rounded-full bg-[#9333ea]/25 px-2 py-0.5 text-[10px] font-semibold text-purple-300">
+                            <span className="rounded-full bg-purple-500/15 dark:bg-[#9333ea]/25 px-2 py-0.5 text-[10px] font-semibold text-purple-700 dark:text-purple-300">
                               Estimation
                             </span>
                           )}
@@ -227,7 +227,7 @@ export function MealHistoryTab({
                           type="button"
                           onClick={() => setCopyMenuMeal(meal)}
                           title="Copier ce repas"
-                          className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#27272a] bg-zinc-950 text-zinc-300 hover:text-white"
+                          className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-zinc-700 dark:text-zinc-300 hover:text-[var(--text-primary)]"
                         >
                           <Copy className="h-3.5 w-3.5" />
                         </button>
@@ -237,7 +237,7 @@ export function MealHistoryTab({
                             onSaveAsRecipe(mealToRecipeItems(meal), displayTitle)
                           }
                           title="Enregistrer en recette"
-                          className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#27272a] bg-zinc-950 text-[#10b981] hover:bg-[#10b981]/15"
+                          className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-emerald-700 dark:text-[#10b981] hover:bg-[#10b981]/15"
                         >
                           <BookOpen className="h-3.5 w-3.5" />
                         </button>
@@ -245,7 +245,7 @@ export function MealHistoryTab({
                           type="button"
                           onClick={() => setEditingMeal(meal)}
                           title="Modifier"
-                          className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#27272a] bg-zinc-950 text-zinc-300 hover:text-white"
+                          className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-zinc-700 dark:text-zinc-300 hover:text-[var(--text-primary)]"
                         >
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
@@ -253,7 +253,7 @@ export function MealHistoryTab({
                           type="button"
                           onClick={() => setDeleteTarget(meal)}
                           title="Supprimer"
-                          className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#27272a] bg-zinc-950 text-red-400 hover:bg-red-500/15"
+                          className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-red-600 dark:text-red-400 hover:bg-red-500/15"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -266,11 +266,11 @@ export function MealHistoryTab({
                     />
 
                     {/* Aliments du repas */}
-                    <div className="space-y-1.5 rounded-2xl border border-[#27272a]/80 bg-zinc-950/60 p-3">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                    <div className="space-y-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                         Aliments du repas ({meal.items.length})
                       </p>
-                      <div className="divide-y divide-[#27272a]/60">
+                      <div className="divide-y divide-[var(--border-subtle)]/60">
                         {meal.items.map((item) => (
                           <div
                             key={item.id}
@@ -278,14 +278,14 @@ export function MealHistoryTab({
                           >
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="truncate text-xs font-medium text-zinc-200">
+                                <span className="truncate text-xs font-medium text-zinc-800 dark:text-zinc-200">
                                   {item.name}
                                 </span>
-                                <span className="text-[10px] text-zinc-500">
+                                <span className="text-[10px] text-[var(--text-muted)]">
                                   {formatNumber(item.quantity, 1)} {item.unit}
                                 </span>
                                 {!item.is_exact && (
-                                  <span className="rounded bg-[#9333ea]/20 px-1 py-0.2 text-[9px] text-purple-300">
+                                  <span className="rounded bg-purple-500/15 dark:bg-[#9333ea]/20 px-1 py-0.2 text-[9px] text-purple-700 dark:text-purple-300">
                                     Est.
                                   </span>
                                 )}
@@ -299,7 +299,7 @@ export function MealHistoryTab({
                               type="button"
                               onClick={() => setItemActionTarget(item)}
                               title={`Actions pour ${item.name}`}
-                              className="shrink-0 rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-800 hover:text-white"
+                              className="shrink-0 rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-zinc-200 dark:hover:bg-zinc-200 dark:bg-zinc-800 hover:text-[var(--text-primary)]"
                             >
                               <Copy className="h-3 w-3" />
                             </button>
@@ -309,7 +309,7 @@ export function MealHistoryTab({
                     </div>
 
                     {meal.note && (
-                      <p className="text-[11px] italic text-zinc-400">
+                      <p className="text-[11px] italic text-[var(--text-secondary)]">
                         Note : {meal.note}
                       </p>
                     )}
@@ -324,13 +324,13 @@ export function MealHistoryTab({
       {/* Menu rapide Copier (3 options) */}
       {copyMenuMeal && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-3 backdrop-blur-sm sm:items-center">
-          <div className="w-full max-w-sm space-y-2 rounded-3xl border border-[#27272a] bg-[#121216] p-4 shadow-2xl">
+          <div className="w-full max-w-sm space-y-2 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 shadow-2xl">
             <div className="mb-2 flex items-center justify-between">
-              <h3 className="text-sm font-bold text-white">Copier ce repas</h3>
+              <h3 className="text-sm font-bold text-[var(--text-primary)]">Copier ce repas</h3>
               <button
                 type="button"
                 onClick={() => setCopyMenuMeal(null)}
-                className="rounded-lg p-1 text-zinc-400 hover:text-white"
+                className="rounded-lg p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -349,7 +349,7 @@ export function MealHistoryTab({
                 );
                 onNotify('Repas copié à aujourd’hui.', 'success');
               }}
-              className="w-full rounded-2xl border border-[#27272a] bg-zinc-950 px-4 py-3 text-left text-xs font-semibold text-white hover:border-[#10b981]"
+              className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 text-left text-xs font-semibold text-[var(--text-primary)] hover:border-[#10b981]"
             >
               Copier à aujourd&apos;hui (maintenant)
             </button>
@@ -361,9 +361,9 @@ export function MealHistoryTab({
                 setCustomDateModalMeal(copyMenuMeal);
                 setCopyMenuMeal(null);
               }}
-              className="flex w-full items-center gap-2 rounded-2xl border border-[#27272a] bg-zinc-950 px-4 py-3 text-left text-xs font-semibold text-white hover:border-[#10b981]"
+              className="flex w-full items-center gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 text-left text-xs font-semibold text-[var(--text-primary)] hover:border-[#10b981]"
             >
-              <Calendar className="h-4 w-4 text-[#10b981]" />
+              <Calendar className="h-4 w-4 text-emerald-700 dark:text-[#10b981]" />
               Copier vers une date/heure au choix
             </button>
             <button
@@ -375,7 +375,7 @@ export function MealHistoryTab({
                 setCopyMenuMeal(null);
                 onLoadMealIntoComposer(loaded);
               }}
-              className="w-full rounded-2xl border border-[#27272a] bg-zinc-950 px-4 py-3 text-left text-xs font-semibold text-[#10b981] hover:border-[#10b981]"
+              className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 text-left text-xs font-semibold text-emerald-700 dark:text-[#10b981] hover:border-[#10b981]"
             >
               Charger dans « Repas &amp; Aliments » pour ajuster
             </button>
@@ -386,8 +386,8 @@ export function MealHistoryTab({
       {/* Modale choix date/heure pour copie */}
       {customDateModalMeal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-sm space-y-3 rounded-3xl border border-[#27272a] bg-[#121216] p-5 shadow-2xl">
-            <h3 className="text-sm font-bold text-white">
+          <div className="w-full max-w-sm space-y-3 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 shadow-2xl">
+            <h3 className="text-sm font-bold text-[var(--text-primary)]">
               Copier vers une date/heure
             </h3>
             <div className="grid grid-cols-2 gap-2">
@@ -395,20 +395,20 @@ export function MealHistoryTab({
                 type="date"
                 value={customDate}
                 onChange={(e) => setCustomDate(e.target.value)}
-                className="rounded-xl border border-[#27272a] bg-zinc-950 px-3 py-2 text-xs text-white outline-none"
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none"
               />
               <input
                 type="time"
                 value={customTime}
                 onChange={(e) => setCustomTime(e.target.value)}
-                className="rounded-xl border border-[#27272a] bg-zinc-950 px-3 py-2 text-xs text-white outline-none"
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none"
               />
             </div>
             <div className="flex gap-2">
               <button
                 type="button"
                 onClick={() => setCustomDateModalMeal(null)}
-                className="flex-1 rounded-2xl border border-[#27272a] bg-zinc-900 py-2.5 text-xs font-semibold text-zinc-300"
+                className="flex-1 rounded-2xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 py-2.5 text-xs font-semibold text-zinc-700 dark:text-zinc-300"
               >
                 Annuler
               </button>
@@ -436,15 +436,15 @@ export function MealHistoryTab({
       {/* Action rapide sur un aliment individuel */}
       {itemActionTarget && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-3 backdrop-blur-sm sm:items-center">
-          <div className="w-full max-w-sm space-y-2 rounded-3xl border border-[#27272a] bg-[#121216] p-4 shadow-2xl">
+          <div className="w-full max-w-sm space-y-2 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 shadow-2xl">
             <div className="mb-1 flex items-center justify-between gap-2">
-              <h3 className="truncate text-sm font-bold text-white">
+              <h3 className="truncate text-sm font-bold text-[var(--text-primary)]">
                 {itemActionTarget.name}
               </h3>
               <button
                 type="button"
                 onClick={() => setItemActionTarget(null)}
-                className="rounded-lg p-1 text-zinc-400 hover:text-white"
+                className="rounded-lg p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -457,7 +457,7 @@ export function MealHistoryTab({
                 ]);
                 setItemActionTarget(null);
               }}
-              className="w-full rounded-2xl border border-[#27272a] bg-zinc-950 px-4 py-3 text-left text-xs font-semibold text-white hover:border-[#10b981]"
+              className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 text-left text-xs font-semibold text-[var(--text-primary)] hover:border-[#10b981]"
             >
               Ajouter au repas en cours
             </button>
@@ -469,14 +469,14 @@ export function MealHistoryTab({
                 );
                 setItemActionTarget(null);
               }}
-              className="w-full rounded-2xl border border-[#27272a] bg-zinc-950 px-4 py-3 text-left text-xs font-semibold text-[#38bdf8] hover:border-[#38bdf8]"
+              className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 text-left text-xs font-semibold text-sky-700 dark:text-[#38bdf8] hover:border-[#38bdf8]"
             >
               Copier en libre (Manuel)
             </button>
             <button
               type="button"
               onClick={() => handleSaveItemToCatalog(itemActionTarget)}
-              className="w-full rounded-2xl border border-[#27272a] bg-zinc-950 px-4 py-3 text-left text-xs font-semibold text-white hover:border-[#10b981]"
+              className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 text-left text-xs font-semibold text-[var(--text-primary)] hover:border-[#10b981]"
             >
               Ajouter au catalogue partagé
             </button>
@@ -506,7 +506,7 @@ export function MealHistoryTab({
                   it.name,
                 );
               }}
-              className="w-full rounded-2xl border border-[#27272a] bg-zinc-950 px-4 py-3 text-left text-xs font-semibold text-[#10b981] hover:border-[#10b981]"
+              className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 text-left text-xs font-semibold text-emerald-700 dark:text-[#10b981] hover:border-[#10b981]"
             >
               Envoyer dans une nouvelle recette
             </button>

@@ -51,6 +51,7 @@ import {
   formatReadableDvdError,
   getWishlistSessionKey,
   isItemOrAnySeasonOut,
+  readCollectionSortMode,
   wishlistItemToDvdPrefill,
 } from '@/lib/dvd/domain';
 import {
@@ -106,10 +107,31 @@ export function DvdShell() {
   const searchParams = useSearchParams();
   const searchParam = searchParams.get('search')?.trim() ?? '';
   const genreParam = searchParams.get('genre')?.trim() ?? '';
+  const sectionParam = searchParams.get('section')?.trim() ?? '';
 
-  const [activeSection, setActiveSection] = useState<DvdSection>('library');
+  const [activeSection, setActiveSection] = useState<DvdSection>(() =>
+    sectionParam === 'wishlist' ? 'wishlist' : 'library',
+  );
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<DvdTab>('collection');
+
+  useEffect(() => {
+    if (sectionParam === 'wishlist') {
+      setActiveSection('wishlist');
+    }
+  }, [sectionParam]);
+
+  const navigateSection = useCallback(
+    (next: DvdSection) => {
+      setActiveSection(next);
+      if (next === 'wishlist') {
+        router.replace('/dvd?section=wishlist', { scroll: false });
+      } else if (sectionParam === 'wishlist') {
+        router.replace('/dvd', { scroll: false });
+      }
+    },
+    [router, sectionParam],
+  );
 
   const [loading, setLoading] = useState(true);
   const [initError, setInitError] = useState<string | null>(null);
@@ -139,13 +161,23 @@ export function DvdShell() {
   );
 
   useEffect(() => {
+    const savedSort = readCollectionSortMode();
+    if (savedSort !== 'title_asc') {
+      setFilters((prev) =>
+        prev.sortBy === savedSort ? prev : { ...prev, sortBy: savedSort },
+      );
+    }
+  }, []);
+
+  useEffect(() => {
     if (!searchParam && !genreParam) return;
-    setFilters(
-      createCollectionFiltersFromSearchParams({
+    setFilters((prev) => ({
+      ...createCollectionFiltersFromSearchParams({
         search: searchParam,
         genre: genreParam,
       }),
-    );
+      sortBy: prev.sortBy,
+    }));
     setActiveTab('collection');
   }, [searchParam, genreParam]);
 
@@ -242,10 +274,10 @@ export function DvdShell() {
       ) {
         window.localStorage.setItem(DVD_STORAGE_KEYS.activeMemberId, id);
       }
-      setActiveSection('library');
+      navigateSection('library');
       setActiveTab('collection');
     },
-    [members],
+    [members, navigateSection],
   );
 
   const activeMember = useMemo(
@@ -284,7 +316,10 @@ export function DvdShell() {
 
   // Handlers
   const handleResetFilters = useCallback(() => {
-    setFilters(createDefaultCollectionFilters());
+    setFilters((prev) => ({
+      ...createDefaultCollectionFilters(),
+      sortBy: prev.sortBy,
+    }));
     if (searchParam || genreParam) {
       router.replace('/dvd', { scroll: false });
     }
@@ -383,10 +418,7 @@ export function DvdShell() {
   );
 
   const handleUpdateWishlistItem = useCallback(
-    async (
-      id: string,
-      patch: Partial<Omit<DvdWishlistInput, 'added_by_member_id'>>,
-    ) => {
+    async (id: string, patch: Partial<DvdWishlistInput>) => {
       try {
         await updateWishlistItem(id, patch);
         await refreshSnapshot();
@@ -872,37 +904,37 @@ export function DvdShell() {
 
   if (initError) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#09090b] px-4 py-10 text-zinc-100">
-        <div className="w-full max-w-md space-y-4 rounded-3xl border border-red-500/40 bg-[#121216] p-5 shadow-2xl">
+      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-app)] px-4 py-10 text-[var(--text-primary)]">
+        <div className="w-full max-w-md space-y-4 rounded-3xl border border-red-500/40 bg-[var(--bg-card)] p-5 shadow-2xl">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-red-500/15 text-red-400">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-red-500/15 text-red-600 dark:text-red-400">
               <AlertTriangle className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="text-sm font-bold text-white">
+              <h1 className="text-sm font-bold text-[var(--text-primary)]">
                 Connexion Supabase impossible
               </h1>
-              <p className="text-[11px] text-zinc-400">
+              <p className="text-[11px] text-[var(--text-secondary)]">
                 Impossible d&apos;initialiser DVDthèque Famille.
               </p>
             </div>
           </div>
 
-          <div className="break-words rounded-2xl border border-[#27272a] bg-zinc-950 p-3 font-mono text-[11px] leading-relaxed text-red-300">
+          <div className="break-words rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 font-mono text-[11px] leading-relaxed text-red-700 dark:text-red-300">
             {initError}
           </div>
 
-          <p className="text-[11px] leading-relaxed text-zinc-400">
+          <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
             Exécutez{' '}
-            <code className="text-zinc-200">
+            <code className="text-zinc-800 dark:text-zinc-200">
               supabase/migrations/20261226_create_dvd_tables.sql
             </code>{' '}
             (et si besoin{' '}
-            <code className="text-zinc-200">
+            <code className="text-zinc-800 dark:text-zinc-200">
               supabase/migrations/20261226_add_dvd_random_pool.sql
             </code>
             ) dans le SQL Editor de Supabase si les tables{' '}
-            <code className="text-zinc-200">dvd_*</code> n&apos;existent pas
+            <code className="text-zinc-800 dark:text-zinc-200">dvd_*</code> n&apos;existent pas
             encore.
           </p>
 
@@ -921,14 +953,14 @@ export function DvdShell() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#09090b] text-xs text-zinc-400">
+      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-app)] text-xs text-[var(--text-secondary)]">
         Initialisation de la DVDthèque...
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#09090b] text-zinc-100 md:flex">
+    <div className="min-h-screen bg-[var(--bg-app)] text-[var(--text-primary)] md:flex">
       <ToastBanner toast={toast} />
 
       <DvdMenuDrawer
@@ -936,11 +968,11 @@ export function DvdShell() {
         onClose={() => setMenuOpen(false)}
         activeSection={activeSection}
         onSelectSection={(sec) => {
-          setActiveSection(sec);
+          navigateSection(sec);
         }}
         activeMember={activeMember}
         onOpenSettings={() => {
-          setActiveSection('library');
+          navigateSection('library');
           setActiveTab('settings');
         }}
         itemCount={items.length}
@@ -949,20 +981,20 @@ export function DvdShell() {
 
       {activeSection === 'wishlist' ? (
         <div className="min-w-0 flex-1">
-          <header className="sticky top-0 z-30 border-b border-[#27272a]/80 bg-[#09090b]/85 px-3.5 py-2.5 backdrop-blur-md safe-pt md:px-6">
+          <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[#f4f4f5]/85 dark:bg-[#09090b]/85 px-3.5 py-2.5 backdrop-blur-md safe-pt md:px-6">
             <div className="mx-auto flex max-w-5xl items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2.5">
                 <button
                   type="button"
                   onClick={() => setMenuOpen(true)}
                   aria-label="Ouvrir le menu"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#27272a] bg-[#121216] text-zinc-200 transition hover:border-[#f59e0b]/60 hover:text-white"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-zinc-800 dark:text-zinc-200 transition hover:border-[#f59e0b]/60 hover:text-[var(--text-primary)]"
                 >
                   <Menu className="h-4 w-4" />
                 </button>
                 <div className="flex min-w-0 items-center gap-2">
-                  <Gift className="h-4 w-4 shrink-0 text-[#f59e0b]" />
-                  <h1 className="truncate text-sm font-bold text-white md:text-base">
+                  <Gift className="h-4 w-4 shrink-0 text-amber-700 dark:text-[#f59e0b]" />
+                  <h1 className="truncate text-sm font-bold text-[var(--text-primary)] md:text-base">
                     Wishlist famille
                   </h1>
                 </div>
@@ -971,11 +1003,11 @@ export function DvdShell() {
               <button
                 type="button"
                 onClick={() => {
-                  setActiveSection('library');
+                  navigateSection('library');
                   setActiveTab('settings');
                 }}
                 aria-label="Ouvrir Réglages pour changer de membre"
-                className="inline-flex max-w-[150px] items-center gap-1.5 rounded-full border border-[#27272a] bg-[#121216] px-2.5 py-1.5 text-[11px] font-semibold text-zinc-200 transition active:scale-95 hover:border-[#f59e0b]/60"
+                className="inline-flex max-w-[150px] items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5 text-[11px] font-semibold text-zinc-800 dark:text-zinc-200 transition active:scale-95 hover:border-[#f59e0b]/60"
               >
                 {activeMember ? (
                   <span
@@ -983,7 +1015,7 @@ export function DvdShell() {
                     style={{ backgroundColor: activeMember.color }}
                   />
                 ) : (
-                  <User className="h-3 w-3 shrink-0 text-zinc-400" />
+                  <User className="h-3 w-3 shrink-0 text-[var(--text-secondary)]" />
                 )}
                 <span className="truncate">
                   {activeMember?.name ?? 'Membre'}
@@ -994,11 +1026,11 @@ export function DvdShell() {
 
           <main className="mx-auto w-full max-w-5xl px-3.5 pt-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] md:px-6 md:pt-6">
             {wishlistTableMissing && (
-              <div className="mb-4 flex items-start gap-2 rounded-2xl border border-[#f59e0b]/40 bg-[#f59e0b]/10 px-3.5 py-2.5 text-[11px] leading-relaxed text-amber-200">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#f59e0b]" />
+              <div className="mb-4 flex items-start gap-2 rounded-2xl border border-[#f59e0b]/40 bg-[#f59e0b]/10 px-3.5 py-2.5 text-[11px] leading-relaxed text-amber-800 dark:text-amber-200">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-[#f59e0b]" />
                 <span>
                   Migration Supabase en attente :{' '}
-                  <code className="text-white">
+                  <code className="text-[var(--text-primary)]">
                     supabase/migrations/20261227_add_dvd_wishlist.sql
                   </code>
                 </span>
@@ -1007,9 +1039,9 @@ export function DvdShell() {
 
             <DvdWishlistPinGate
               activeMember={activeMember}
-              onBackToLibrary={() => setActiveSection('library')}
+              onBackToLibrary={() => navigateSection('library')}
               onOpenSettings={() => {
-                setActiveSection('library');
+                navigateSection('library');
                 setActiveTab('settings');
               }}
             >
@@ -1048,18 +1080,18 @@ export function DvdShell() {
 
           <div className="min-w-0 flex-1">
             {/* Header sticky mobile (< md) */}
-            <header className="sticky top-0 z-30 border-b border-[#27272a]/80 bg-[#09090b]/85 px-3.5 py-2.5 backdrop-blur-md safe-pt md:hidden">
+            <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[#f4f4f5]/85 dark:bg-[#09090b]/85 px-3.5 py-2.5 backdrop-blur-md safe-pt md:hidden">
               <div className="mx-auto flex max-w-4xl items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setMenuOpen(true)}
                     aria-label="Ouvrir le menu"
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#27272a] bg-[#121216] text-zinc-200 transition hover:border-[#f59e0b]/60 hover:text-white"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-zinc-800 dark:text-zinc-200 transition hover:border-[#f59e0b]/60 hover:text-[var(--text-primary)]"
                   >
                     <Menu className="h-4 w-4" />
                   </button>
-                  <h1 className="truncate text-sm font-bold text-white">
+                  <h1 className="truncate text-sm font-bold text-[var(--text-primary)]">
                     {activeTab === 'collection'
                       ? 'DVDthèque'
                       : activeTab === 'shelves'
@@ -1076,7 +1108,7 @@ export function DvdShell() {
                   type="button"
                   onClick={() => setActiveTab('settings')}
                   aria-label="Ouvrir Réglages pour changer de membre"
-                  className="inline-flex max-w-[150px] items-center gap-1.5 rounded-full border border-[#27272a] bg-[#121216] px-2.5 py-1.5 text-[11px] font-semibold text-zinc-200 transition active:scale-95 hover:border-[#f59e0b]/60"
+                  className="inline-flex max-w-[150px] items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5 text-[11px] font-semibold text-zinc-800 dark:text-zinc-200 transition active:scale-95 hover:border-[#f59e0b]/60"
                 >
                   {activeMember ? (
                     <span
@@ -1084,7 +1116,7 @@ export function DvdShell() {
                       style={{ backgroundColor: activeMember.color }}
                     />
                   ) : (
-                    <User className="h-3 w-3 shrink-0 text-zinc-400" />
+                    <User className="h-3 w-3 shrink-0 text-[var(--text-secondary)]" />
                   )}
                   <span className="truncate">
                     {activeMember?.name ?? 'Membre'}
@@ -1110,35 +1142,35 @@ export function DvdShell() {
                 listsTablesMissing ||
                 wishlistTableMissing) &&
                 !dismissedPoolWarning && (
-                  <div className="mb-4 flex items-start justify-between gap-3 rounded-2xl border border-[#f59e0b]/40 bg-[#f59e0b]/10 px-3.5 py-2.5 text-[11px] leading-relaxed text-amber-200">
+                  <div className="mb-4 flex items-start justify-between gap-3 rounded-2xl border border-[#f59e0b]/40 bg-[#f59e0b]/10 px-3.5 py-2.5 text-[11px] leading-relaxed text-amber-800 dark:text-amber-200">
                     <div className="flex items-start gap-2">
-                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#f59e0b]" />
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-[#f59e0b]" />
                       <span>
                         Migration Supabase en attente :{' '}
                         {roomsTableMissing && (
                           <>
-                            <code className="text-white">
+                            <code className="text-[var(--text-primary)]">
                               20261226_add_dvd_rooms.sql
                             </code>{' '}
                           </>
                         )}
                         {poolTableMissing && (
                           <>
-                            <code className="text-white">
+                            <code className="text-[var(--text-primary)]">
                               20261226_add_dvd_random_pool.sql
                             </code>{' '}
                           </>
                         )}
                         {listsTablesMissing && (
                           <>
-                            <code className="text-white">
+                            <code className="text-[var(--text-primary)]">
                               20261227_add_dvd_lists.sql
                             </code>{' '}
                           </>
                         )}
                         {wishlistTableMissing && (
                           <>
-                            <code className="text-white">
+                            <code className="text-[var(--text-primary)]">
                               20261227_add_dvd_wishlist.sql
                             </code>
                           </>
@@ -1148,7 +1180,7 @@ export function DvdShell() {
                     <button
                       type="button"
                       onClick={() => setDismissedPoolWarning(true)}
-                      className="shrink-0 rounded-lg px-2 py-0.5 text-[10px] font-semibold text-amber-300 hover:bg-black/30"
+                      className="shrink-0 rounded-lg px-2 py-0.5 text-[10px] font-semibold text-amber-700 hover:bg-amber-500/15 dark:text-amber-300 dark:hover:bg-black/30"
                     >
                       Fermer
                     </button>
@@ -1160,6 +1192,7 @@ export function DvdShell() {
                   items={items}
                   rooms={rooms}
                   locations={locations}
+                  members={members}
                   activeMember={activeMember}
                   suggestions={suggestions}
                   filters={filters}
@@ -1230,6 +1263,7 @@ export function DvdShell() {
               {activeTab === 'settings' && (
                 <div className="mx-auto max-w-2xl">
                   <DvdSettingsTab
+                    items={items}
                     members={members}
                     activeMemberId={activeMember?.id ?? ''}
                     onSelectActiveMember={handleSelectMemberFromSettings}
@@ -1274,6 +1308,8 @@ export function DvdShell() {
         open={addModalOpen}
         rooms={rooms}
         locations={locations}
+        members={members}
+        activeMemberId={activeMember?.id ?? null}
         existingItems={items}
         suggestions={suggestions}
         initialPrefill={

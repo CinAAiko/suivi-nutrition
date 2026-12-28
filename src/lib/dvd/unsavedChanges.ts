@@ -53,13 +53,21 @@ function normOrderedStringList(
 
 function normSeasons(
   seasons: readonly DvdSeasonInput[] | null | undefined,
-): Array<{ season_number: number; episode_count: number; year: number | null }> {
+): Array<{
+  season_number: number;
+  episode_count: number;
+  year: number | null;
+  poster_url: string | null;
+  owner_member_ids: string[];
+}> {
   if (!Array.isArray(seasons)) return [];
   return seasons
     .map((s) => ({
       season_number: Math.max(1, Math.round(s.season_number || 1)),
       episode_count: Math.max(1, Math.round(s.episode_count || 1)),
       year: normInt(s.year),
+      poster_url: normText(s.poster_url),
+      owner_member_ids: normStringList(s.owner_member_ids),
     }))
     .sort((a, b) => {
       if (a.season_number !== b.season_number) {
@@ -91,6 +99,7 @@ export function canonicalizeDvdItemInput(input: DvdItemInput) {
     languages: normStringList(input.languages),
     synopsis: normMultiline(input.synopsis),
     poster_url: normText(input.poster_url),
+    tmdb_id: normInt(input.tmdb_id),
     barcode: normText(input.barcode),
     location_id: isPhysical ? normText(input.location_id) : null,
     shelf_level:
@@ -100,7 +109,7 @@ export function canonicalizeDvdItemInput(input: DvdItemInput) {
       isPhysical && presence === 'loaned' ? normText(input.loaned_to) : null,
     loaned_at:
       isPhysical && presence === 'loaned' ? normText(input.loaned_at) : null,
-    is_exact: Boolean(input.is_exact),
+    owner_member_ids: normStringList(input.owner_member_ids),
     note: normMultiline(input.note),
     seasons: input.media_type === 'series' ? normSeasons(input.seasons) : [],
   };

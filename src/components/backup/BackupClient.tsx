@@ -26,6 +26,7 @@ import {
   Utensils,
   X,
 } from 'lucide-react';
+import { ThemeToggle } from '@/components/ThemeToggle';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ToastBanner, type ToastState } from '@/components/ToastBanner';
 import {
@@ -405,14 +406,14 @@ export function BackupClient() {
     actual: Record<string, number>,
     meta: Record<string, number | undefined> | undefined,
   ) => (
-    <div className="rounded-2xl border border-[#27272a] bg-zinc-950/70 p-3">
+    <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-white">{title}</span>
-        <span className="text-[11px] font-semibold tabular-nums text-[#38bdf8]">
+        <span className="text-xs font-semibold text-[var(--text-primary)]">{title}</span>
+        <span className="text-[11px] font-semibold tabular-nums text-sky-700 dark:text-[#38bdf8]">
           {formatCount(sumCounts(actual))} lignes
         </span>
       </div>
-      <div className="divide-y divide-[#27272a]/70">
+      <div className="divide-y divide-[var(--border-subtle)]">
         {descriptors.map((desc) => {
           const countVal = actual[desc.key] ?? 0;
           const expected = meta?.[desc.key];
@@ -422,13 +423,13 @@ export function BackupClient() {
               key={desc.key}
               className="flex items-center justify-between gap-2 py-1.5 text-xs"
             >
-              <span className="truncate text-zinc-300">
+              <span className="truncate text-zinc-700 dark:text-zinc-300">
                 {desc.label}{' '}
-                <code className="text-[10px] text-zinc-500">{desc.key}</code>
+                <code className="text-[10px] text-[var(--text-muted)]">{desc.key}</code>
               </span>
               <span
                 className={`shrink-0 font-mono text-xs tabular-nums ${
-                  mismatch ? 'text-amber-300' : 'text-zinc-200'
+                  mismatch ? 'text-amber-700 dark:text-amber-300' : 'text-zinc-800 dark:text-zinc-200'
                 }`}
               >
                 {formatCount(countVal)}
@@ -446,29 +447,30 @@ export function BackupClient() {
       <ToastBanner toast={toast} />
 
       {/* Header */}
-      <header className="mt-2 rounded-3xl border border-[#27272a] bg-[#121216] p-4 sm:p-5">
+      <header className="mt-2 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-4 sm:p-5">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3.5">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-[#38bdf8]/40 bg-[#38bdf8]/15 text-[#38bdf8]">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-[#38bdf8]/40 bg-[#38bdf8]/15 text-sky-700 dark:text-[#38bdf8]">
               <DatabaseBackup className="h-6 w-6" />
             </div>
             <div>
-              <h1 className="text-xl font-bold tracking-tight text-white">
+              <h1 className="text-xl font-bold tracking-tight text-[var(--text-primary)]">
                 Sauvegardes Portail
               </h1>
-              <p className="text-xs text-zinc-400">
+              <p className="text-xs text-[var(--text-secondary)]">
                 Export JSON &amp; restauration complète ou par fusion (Nutrition &amp;
                 DVDthèque)
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+            <ThemeToggle compact />
             <span
               className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold ${
                 backupStorageMode === 'supabase'
-                  ? 'border-[#38bdf8]/40 bg-[#38bdf8]/10 text-[#7dd3fc]'
-                  : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                  ? 'border-[#38bdf8]/40 bg-[#38bdf8]/10 text-sky-700 dark:text-[#7dd3fc]'
+                  : 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300'
               }`}
             >
               {backupStorageMode === 'supabase' ? (
@@ -485,10 +487,10 @@ export function BackupClient() {
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold ${
                   freshness.status === 'fresh'
-                    ? 'border-[#10b981]/40 bg-[#10b981]/10 text-[#6ee7b7]'
+                    ? 'border-[#10b981]/40 bg-[#10b981]/10 text-emerald-700 dark:text-[#6ee7b7]'
                     : freshness.status === 'stale'
-                      ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
-                      : 'border-[#27272a] bg-zinc-900 text-zinc-400'
+                      ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                      : 'border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 text-[var(--text-secondary)]'
                 }`}
               >
                 <Clock className="h-3.5 w-3.5" />
@@ -501,15 +503,15 @@ export function BackupClient() {
 
       {/* Diagnostic / Error banner */}
       {countsError && (
-        <section className="rounded-3xl border border-red-500/40 bg-[#231012] p-4">
+        <section className="rounded-3xl border border-red-500/40 bg-red-50 p-4 dark:bg-[#231012]">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-3">
-              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-red-400" />
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-red-600 dark:text-red-400" />
               <div>
-                <h2 className="text-sm font-semibold text-red-200">
+                <h2 className="text-sm font-semibold text-red-800 dark:text-red-200">
                   Erreur de connexion aux données
                 </h2>
-                <p className="mt-1 text-xs leading-relaxed text-red-300/90">
+                <p className="mt-1 text-xs leading-relaxed text-red-700/90 dark:text-red-300/90">
                   {countsError}
                 </p>
               </div>
@@ -517,7 +519,7 @@ export function BackupClient() {
             <button
               type="button"
               onClick={() => void refreshCounts()}
-              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-2xl border border-red-500/40 bg-red-500/15 px-3.5 py-2 text-xs font-semibold text-red-200 hover:bg-red-500/25"
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-2xl border border-red-500/40 bg-red-500/15 px-3.5 py-2 text-xs font-semibold text-red-800 dark:text-red-200 hover:bg-red-500/25"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               Réessayer
@@ -527,13 +529,13 @@ export function BackupClient() {
       )}
 
       {/* Section 1 — État actuel des données */}
-      <section className="space-y-4 rounded-3xl border border-[#27272a] bg-[#121216] p-4 sm:p-5">
+      <section className="space-y-4 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-4 sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="text-base font-bold text-white">
+            <h2 className="text-base font-bold text-[var(--text-primary)]">
               1. État actuel des données
             </h2>
-            <p className="mt-0.5 text-xs text-zinc-400">
+            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
               Comptage exact en base (8 tables Nutrition &amp; 13 tables DVDthèque).
             </p>
           </div>
@@ -541,10 +543,10 @@ export function BackupClient() {
             type="button"
             onClick={() => void refreshCounts()}
             disabled={loadingCounts}
-            className="inline-flex items-center justify-center gap-2 rounded-2xl border border-[#27272a] bg-zinc-950 px-3.5 py-2 text-xs font-semibold text-zinc-200 transition hover:border-[#38bdf8]/60 hover:text-white disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-semibold text-zinc-800 dark:text-zinc-200 transition hover:border-[#38bdf8]/60 hover:text-[var(--text-primary)] disabled:opacity-50"
           >
             <RefreshCw
-              className={`h-3.5 w-3.5 text-[#38bdf8] ${
+              className={`h-3.5 w-3.5 text-sky-700 dark:text-[#38bdf8] ${
                 loadingCounts ? 'animate-spin' : ''
               }`}
             />
@@ -553,11 +555,11 @@ export function BackupClient() {
         </div>
 
         {counts && counts.warnings.length > 0 && (
-          <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+          <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
             <ul className="space-y-1">
               {counts.warnings.map((w) => (
                 <li key={w} className="flex items-start gap-2">
-                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700 dark:text-amber-400" />
                   <span>{w}</span>
                 </li>
               ))}
@@ -567,35 +569,35 @@ export function BackupClient() {
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {/* Nutrition Card */}
-          <div className="rounded-2xl border border-[#27272a] bg-zinc-950/70 p-4">
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
             <div className="mb-3 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#10b981]/30 bg-[#10b981]/15 text-[#10b981]">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#10b981]/30 bg-[#10b981]/15 text-emerald-700 dark:text-[#10b981]">
                   <Utensils className="h-4 w-4" />
                 </span>
                 <div>
-                  <h3 className="text-sm font-semibold text-white">
+                  <h3 className="text-sm font-semibold text-[var(--text-primary)]">
                     Suivi Nutrition &amp; Quête
                   </h3>
-                  <p className="text-[11px] text-zinc-500">8 tables</p>
+                  <p className="text-[11px] text-[var(--text-muted)]">8 tables</p>
                 </div>
               </div>
-              <span className="rounded-full border border-[#27272a] bg-[#121216] px-2.5 py-0.5 font-mono text-xs font-semibold tabular-nums text-[#6ee7b7]">
+              <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-0.5 font-mono text-xs font-semibold tabular-nums text-emerald-700 dark:text-[#6ee7b7]">
                 {loadingCounts && !counts ? '…' : formatCount(nutritionTotal)}
               </span>
             </div>
 
-            <div className="divide-y divide-[#27272a]/70">
+            <div className="divide-y divide-[var(--border-subtle)]">
               {NUTRITION_TABLE_DESCRIPTORS.map((desc) => (
                 <div
                   key={desc.key}
                   className="flex items-center justify-between gap-2 py-1.5 text-xs"
                 >
-                  <span className="truncate text-zinc-300">
+                  <span className="truncate text-zinc-700 dark:text-zinc-300">
                     {desc.label}{' '}
-                    <code className="text-[10px] text-zinc-500">{desc.key}</code>
+                    <code className="text-[10px] text-[var(--text-muted)]">{desc.key}</code>
                   </span>
-                  <span className="font-mono text-xs font-semibold tabular-nums text-zinc-100">
+                  <span className="font-mono text-xs font-semibold tabular-nums text-[var(--text-primary)]">
                     {counts ? formatCount(counts.nutrition[desc.key]) : '—'}
                   </span>
                 </div>
@@ -604,25 +606,25 @@ export function BackupClient() {
           </div>
 
           {/* DVD Card */}
-          <div className="rounded-2xl border border-[#27272a] bg-zinc-950/70 p-4">
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
             <div className="mb-3 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#f59e0b]/30 bg-[#f59e0b]/15 text-[#f59e0b]">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#f59e0b]/30 bg-[#f59e0b]/15 text-amber-700 dark:text-[#f59e0b]">
                   <Disc3 className="h-4 w-4" />
                 </span>
                 <div>
-                  <h3 className="text-sm font-semibold text-white">
+                  <h3 className="text-sm font-semibold text-[var(--text-primary)]">
                     DVDthèque Famille
                   </h3>
-                  <p className="text-[11px] text-zinc-500">13 tables</p>
+                  <p className="text-[11px] text-[var(--text-muted)]">13 tables</p>
                 </div>
               </div>
-              <span className="rounded-full border border-[#27272a] bg-[#121216] px-2.5 py-0.5 font-mono text-xs font-semibold tabular-nums text-amber-300">
+              <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-0.5 font-mono text-xs font-semibold tabular-nums text-amber-700 dark:text-amber-300">
                 {loadingCounts && !counts ? '…' : formatCount(dvdTotal)}
               </span>
             </div>
 
-            <div className="divide-y divide-[#27272a]/70">
+            <div className="divide-y divide-[var(--border-subtle)]">
               {DVD_TABLE_DESCRIPTORS.map((desc) => {
                 const isMissing = counts?.missingTables.includes(desc.key);
                 return (
@@ -630,16 +632,16 @@ export function BackupClient() {
                     key={desc.key}
                     className="flex items-center justify-between gap-2 py-1.5 text-xs"
                   >
-                    <span className="truncate text-zinc-300">
+                    <span className="truncate text-zinc-700 dark:text-zinc-300">
                       {desc.label}{' '}
-                      <code className="text-[10px] text-zinc-500">{desc.key}</code>
+                      <code className="text-[10px] text-[var(--text-muted)]">{desc.key}</code>
                       {isMissing && (
-                        <span className="ml-1.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-amber-300">
+                        <span className="ml-1.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-amber-700 dark:text-amber-300">
                           Absente
                         </span>
                       )}
                     </span>
-                    <span className="font-mono text-xs font-semibold tabular-nums text-zinc-100">
+                    <span className="font-mono text-xs font-semibold tabular-nums text-[var(--text-primary)]">
                       {counts ? formatCount(counts.dvd[desc.key]) : '—'}
                     </span>
                   </div>
@@ -651,17 +653,17 @@ export function BackupClient() {
       </section>
 
       {/* Section 2 — Exporter en JSON */}
-      <section className="space-y-4 rounded-3xl border border-[#27272a] bg-[#121216] p-4 sm:p-5">
+      <section className="space-y-4 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-4 sm:p-5">
         <div>
-          <h2 className="text-base font-bold text-white">2. Exporter en JSON</h2>
-          <p className="mt-0.5 text-xs text-zinc-400">
+          <h2 className="text-base font-bold text-[var(--text-primary)]">2. Exporter en JSON</h2>
+          <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
             Export paginé complet (sans limite de 1 000 lignes) au format Portail
             Famille v1, ensemble ou par application.
           </p>
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-[#27272a] bg-zinc-950/70 p-3.5 transition hover:border-zinc-700">
+          <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 transition hover:border-[var(--border-strong)]">
             <input
               type="checkbox"
               checked={exportSelection.nutrition}
@@ -674,16 +676,16 @@ export function BackupClient() {
               className="mt-0.5 h-4 w-4 accent-[#38bdf8]"
             />
             <div className="min-w-0 flex-1">
-              <div className="text-sm font-semibold text-white">
+              <div className="text-sm font-semibold text-[var(--text-primary)]">
                 Suivi Nutrition &amp; Quête (8 tables)
               </div>
-              <div className="mt-0.5 text-[11px] text-zinc-400">
+              <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
                 Profils, catalogue, recettes, repas, pesées et jours Quête.
               </div>
             </div>
           </label>
 
-          <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-[#27272a] bg-zinc-950/70 p-3.5 transition hover:border-zinc-700">
+          <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 transition hover:border-[var(--border-strong)]">
             <input
               type="checkbox"
               checked={exportSelection.dvd}
@@ -696,10 +698,10 @@ export function BackupClient() {
               className="mt-0.5 h-4 w-4 accent-[#38bdf8]"
             />
             <div className="min-w-0 flex-1">
-              <div className="text-sm font-semibold text-white">
+              <div className="text-sm font-semibold text-[var(--text-primary)]">
                 DVDthèque Famille (13 tables)
               </div>
-              <div className="mt-0.5 text-[11px] text-zinc-400">
+              <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
                 Membres, pièces, étagères, films/séries, saisons, visionnages et
                 tirage.
               </div>
@@ -720,8 +722,8 @@ export function BackupClient() {
         </button>
 
         {predictedFilename && (
-          <p className="text-center font-mono text-[11px] text-zinc-500">
-            Fichier généré : <span className="text-zinc-300">{predictedFilename}</span>
+          <p className="text-center font-mono text-[11px] text-[var(--text-muted)]">
+            Fichier généré : <span className="text-zinc-700 dark:text-zinc-300">{predictedFilename}</span>
           </p>
         )}
 
@@ -730,9 +732,9 @@ export function BackupClient() {
             type="button"
             disabled={exporting}
             onClick={() => void runExport({ nutrition: true, dvd: false }, false)}
-            className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#27272a] bg-zinc-950 px-3 py-2.5 text-xs font-semibold text-zinc-200 transition hover:border-[#10b981]/60 hover:text-white disabled:opacity-45"
+            className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5 text-xs font-semibold text-zinc-800 dark:text-zinc-200 transition hover:border-[#10b981]/60 hover:text-[var(--text-primary)] disabled:opacity-45"
           >
-            <Utensils className="h-3.5 w-3.5 text-[#10b981]" />
+            <Utensils className="h-3.5 w-3.5 text-emerald-700 dark:text-[#10b981]" />
             Nutrition seule
           </button>
 
@@ -740,9 +742,9 @@ export function BackupClient() {
             type="button"
             disabled={exporting}
             onClick={() => void runExport({ nutrition: false, dvd: true }, false)}
-            className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#27272a] bg-zinc-950 px-3 py-2.5 text-xs font-semibold text-zinc-200 transition hover:border-[#f59e0b]/60 hover:text-white disabled:opacity-45"
+            className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5 text-xs font-semibold text-zinc-800 dark:text-zinc-200 transition hover:border-[#f59e0b]/60 hover:text-[var(--text-primary)] disabled:opacity-45"
           >
-            <Disc3 className="h-3.5 w-3.5 text-[#f59e0b]" />
+            <Disc3 className="h-3.5 w-3.5 text-amber-700 dark:text-[#f59e0b]" />
             DVDthèque seule
           </button>
 
@@ -752,19 +754,19 @@ export function BackupClient() {
               exporting || (!exportSelection.nutrition && !exportSelection.dvd)
             }
             onClick={() => void runExport(exportSelection, true)}
-            className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#27272a] bg-zinc-950 px-3 py-2.5 text-xs font-semibold text-zinc-200 transition hover:border-[#38bdf8]/60 hover:text-white disabled:opacity-45"
+            className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5 text-xs font-semibold text-zinc-800 dark:text-zinc-200 transition hover:border-[#38bdf8]/60 hover:text-[var(--text-primary)] disabled:opacity-45"
           >
-            <Copy className="h-3.5 w-3.5 text-[#38bdf8]" />
+            <Copy className="h-3.5 w-3.5 text-sky-700 dark:text-[#38bdf8]" />
             Copier le JSON
           </button>
         </div>
 
         {exportWarnings.length > 0 && (
-          <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+          <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
             <ul className="space-y-1">
               {exportWarnings.map((w) => (
                 <li key={w} className="flex items-start gap-2">
-                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700 dark:text-amber-400" />
                   <span>{w}</span>
                 </li>
               ))}
@@ -774,12 +776,12 @@ export function BackupClient() {
       </section>
 
       {/* Section 3 — Restaurer depuis un fichier JSON */}
-      <section className="space-y-4 rounded-3xl border border-[#27272a] bg-[#121216] p-4 sm:p-5">
+      <section className="space-y-4 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-4 sm:p-5">
         <div>
-          <h2 className="text-base font-bold text-white">
+          <h2 className="text-base font-bold text-[var(--text-primary)]">
             3. Restaurer depuis un fichier JSON
           </h2>
-          <p className="mt-0.5 text-xs text-zinc-400">
+          <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
             Compatible avec les exports unifiés, séparés (Nutrition ou DVDthèque)
             et les anciens exports individuels des réglages. Validation intégrale en
             mémoire avant toute modification.
@@ -803,18 +805,18 @@ export function BackupClient() {
           className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-4 py-8 text-center transition ${
             dragActive
               ? 'border-[#38bdf8] bg-[#38bdf8]/10'
-              : 'border-[#27272a] bg-zinc-950/60 hover:border-[#38bdf8]/60 hover:bg-zinc-900/60'
+              : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[#38bdf8]/60 hover:bg-zinc-200/70 dark:hover:bg-zinc-100 dark:bg-zinc-900/60'
           }`}
         >
-          <div className="mb-2.5 flex h-11 w-11 items-center justify-center rounded-2xl bg-[#38bdf8]/15 text-[#38bdf8]">
+          <div className="mb-2.5 flex h-11 w-11 items-center justify-center rounded-2xl bg-[#38bdf8]/15 text-sky-700 dark:text-[#38bdf8]">
             <Upload className="h-5 w-5" />
           </div>
-          <p className="text-sm font-semibold text-white">
+          <p className="text-sm font-semibold text-[var(--text-primary)]">
             {selectedFileName
               ? selectedFileName
               : 'Choisir un fichier .json ou le déposer ici'}
           </p>
-          <p className="mt-1 text-xs text-zinc-500">
+          <p className="mt-1 text-xs text-[var(--text-muted)]">
             Sélecteur natif sur mobile, glisser-déposer sur ordinateur
           </p>
           <input
@@ -827,11 +829,11 @@ export function BackupClient() {
         </div>
 
         {parseError && (
-          <div className="flex items-start gap-2.5 rounded-2xl border border-red-500/40 bg-[#231012] p-3.5 text-xs text-red-200">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
+          <div className="flex items-start gap-2.5 rounded-2xl border border-red-500/40 bg-red-50 p-3.5 text-xs text-red-800 dark:bg-[#231012] dark:text-red-200">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
             <div className="min-w-0 flex-1">
               <p className="font-semibold">Fichier rejeté</p>
-              <p className="mt-0.5 leading-relaxed text-red-300/90">
+              <p className="mt-0.5 leading-relaxed text-red-700/90 dark:text-red-300/90">
                 {parseError}
               </p>
             </div>
@@ -840,19 +842,19 @@ export function BackupClient() {
 
         {/* Preview before restore */}
         {parsedBackup && (
-          <div className="space-y-4 rounded-2xl border border-[#27272a] bg-zinc-950/50 p-4">
+          <div className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-zinc-100/80 dark:bg-zinc-950/50 p-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="flex items-start gap-3">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#38bdf8]/30 bg-[#38bdf8]/15 text-[#38bdf8]">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#38bdf8]/30 bg-[#38bdf8]/15 text-sky-700 dark:text-[#38bdf8]">
                   <FileJson className="h-5 w-5" />
                 </span>
                 <div>
-                  <h3 className="text-sm font-bold text-white">
+                  <h3 className="text-sm font-bold text-[var(--text-primary)]">
                     {parsedBackup.formatLabel}
                   </h3>
-                  <p className="mt-0.5 text-xs text-zinc-400">
+                  <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
                     Exporté le :{' '}
-                    <span className="text-zinc-200">
+                    <span className="text-zinc-800 dark:text-zinc-200">
                       {formatDateTimeFr(parsedBackup.exportedAt)}
                     </span>
                     {parsedBackup.storageMode
@@ -865,7 +867,7 @@ export function BackupClient() {
                 type="button"
                 onClick={clearLoadedFile}
                 disabled={restoring}
-                className="inline-flex items-center gap-1 rounded-xl border border-[#27272a] bg-[#121216] px-2.5 py-1.5 text-[11px] font-semibold text-zinc-400 hover:text-white disabled:opacity-40"
+                className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-40"
               >
                 <X className="h-3.5 w-3.5" />
                 Retirer
@@ -873,11 +875,11 @@ export function BackupClient() {
             </div>
 
             {parsedBackup.countMismatches.length > 0 && (
-              <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+              <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
                 <p className="font-semibold">
                   Écart détecté par rapport aux métadonnées (meta.counts) :
                 </p>
-                <ul className="mt-1 list-disc space-y-0.5 pl-4 text-amber-200/90">
+                <ul className="mt-1 list-disc space-y-0.5 pl-4 text-amber-800/90 dark:text-amber-200/90">
                   {parsedBackup.countMismatches.map((msg) => (
                     <li key={msg}>{msg}</li>
                   ))}
@@ -887,12 +889,12 @@ export function BackupClient() {
 
             {/* Section checkboxes to restore */}
             <div className="space-y-2">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                 Sections à restaurer
               </p>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {parsedBackup.hasNutrition && (
-                  <label className="flex cursor-pointer items-center gap-2.5 rounded-2xl border border-[#27272a] bg-[#121216] px-3 py-2.5">
+                  <label className="flex cursor-pointer items-center gap-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-2.5">
                     <input
                       type="checkbox"
                       checked={restoreSelection.nutrition}
@@ -905,14 +907,14 @@ export function BackupClient() {
                       }
                       className="h-4 w-4 accent-[#38bdf8]"
                     />
-                    <span className="text-xs font-semibold text-white">
+                    <span className="text-xs font-semibold text-[var(--text-primary)]">
                       Suivi Nutrition &amp; Quête (8 tables)
                     </span>
                   </label>
                 )}
 
                 {parsedBackup.hasDvd && (
-                  <label className="flex cursor-pointer items-center gap-2.5 rounded-2xl border border-[#27272a] bg-[#121216] px-3 py-2.5">
+                  <label className="flex cursor-pointer items-center gap-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-2.5">
                     <input
                       type="checkbox"
                       checked={restoreSelection.dvd}
@@ -925,7 +927,7 @@ export function BackupClient() {
                       }
                       className="h-4 w-4 accent-[#38bdf8]"
                     />
-                    <span className="text-xs font-semibold text-white">
+                    <span className="text-xs font-semibold text-[var(--text-primary)]">
                       DVDthèque Famille (13 tables)
                     </span>
                   </label>
@@ -953,18 +955,18 @@ export function BackupClient() {
 
             {/* Segmented control: merge vs replace */}
             <div className="space-y-2">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                 Mode de restauration
               </p>
-              <div className="grid grid-cols-2 rounded-2xl border border-[#27272a] bg-[#121216] p-1">
+              <div className="grid grid-cols-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1">
                 <button
                   type="button"
                   disabled={restoring}
                   onClick={() => setRestoreMode('merge')}
                   className={`rounded-xl py-2.5 text-xs font-semibold transition ${
                     restoreMode === 'merge'
-                      ? 'bg-[#38bdf8]/20 text-[#7dd3fc]'
-                      : 'text-zinc-400 hover:text-zinc-200'
+                      ? 'bg-[#38bdf8]/20 text-sky-700 dark:text-[#7dd3fc]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   Fusion (upsert)
@@ -975,8 +977,8 @@ export function BackupClient() {
                   onClick={() => setRestoreMode('replace')}
                   className={`rounded-xl py-2.5 text-xs font-semibold transition ${
                     restoreMode === 'replace'
-                      ? 'bg-red-500/20 text-red-300'
-                      : 'text-zinc-400 hover:text-zinc-200'
+                      ? 'bg-red-500/20 text-red-700 dark:text-red-300'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   Remplacement complet
@@ -984,7 +986,7 @@ export function BackupClient() {
               </div>
               <p
                 className={`text-[11px] leading-relaxed ${
-                  restoreMode === 'replace' ? 'text-red-300/90' : 'text-zinc-400'
+                  restoreMode === 'replace' ? 'text-red-700/90 dark:text-red-300/90' : 'text-[var(--text-secondary)]'
                 }`}
               >
                 {restoreMode === 'merge'
@@ -1015,13 +1017,13 @@ export function BackupClient() {
         {/* Restore progress */}
         {restoring && restoreProgress && (
           <div className="space-y-2 rounded-2xl border border-[#38bdf8]/40 bg-[#38bdf8]/10 p-4">
-            <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#7dd3fc]">
+            <div className="flex items-center justify-between gap-2 text-xs font-semibold text-sky-700 dark:text-[#7dd3fc]">
               <span className="truncate">{restoreProgress.step}</span>
               <span className="shrink-0 font-mono tabular-nums">
                 {progressPercent}%
               </span>
             </div>
-            <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-900">
+            <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-900">
               <div
                 className="h-full rounded-full bg-[#38bdf8] transition-all duration-200"
                 style={{ width: `${progressPercent}%` }}
@@ -1031,11 +1033,11 @@ export function BackupClient() {
         )}
 
         {restoreError && (
-          <div className="flex items-start gap-2.5 rounded-2xl border border-red-500/40 bg-[#231012] p-3.5 text-xs text-red-200">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
+          <div className="flex items-start gap-2.5 rounded-2xl border border-red-500/40 bg-red-50 p-3.5 text-xs text-red-800 dark:bg-[#231012] dark:text-red-200">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
             <div>
               <p className="font-semibold">Restauration interrompue</p>
-              <p className="mt-0.5 leading-relaxed text-red-300/90">
+              <p className="mt-0.5 leading-relaxed text-red-700/90 dark:text-red-300/90">
                 {restoreError}
               </p>
             </div>
@@ -1044,9 +1046,9 @@ export function BackupClient() {
 
         {/* Final restore summary */}
         {restoreSummary && (
-          <div className="space-y-3 rounded-2xl border border-[#10b981]/40 bg-[#0d1f19] p-4">
-            <div className="flex items-center gap-2 text-sm font-bold text-[#6ee7b7]">
-              <CheckCircle2 className="h-5 w-5 shrink-0 text-[#10b981]" />
+          <div className="space-y-3 rounded-2xl border border-[#10b981]/40 bg-emerald-50 p-4 dark:bg-[#0d1f19]">
+            <div className="flex items-center gap-2 text-sm font-bold text-emerald-700 dark:text-[#6ee7b7]">
+              <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-700 dark:text-[#10b981]" />
               <span>
                 Restauration réussie (
                 {restoreSummary.mode === 'replace'
@@ -1072,10 +1074,10 @@ export function BackupClient() {
             </div>
 
             {restoreSummary.warnings.length > 0 && (
-              <ul className="space-y-1 text-xs text-amber-200">
+              <ul className="space-y-1 text-xs text-amber-800 dark:text-amber-200">
                 {restoreSummary.warnings.map((w) => (
                   <li key={w} className="flex items-start gap-1.5">
-                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700 dark:text-amber-400" />
                     <span>{w}</span>
                   </li>
                 ))}
@@ -1115,9 +1117,9 @@ function SummaryCard({
   counts: NutritionTableCounts | DvdTableCounts;
 }) {
   return (
-    <div className="rounded-xl border border-[#10b981]/30 bg-black/25 px-3 py-2 text-xs">
-      <div className="font-semibold text-zinc-100">{label}</div>
-      <div className="mt-0.5 font-mono text-[11px] tabular-nums text-[#6ee7b7]">
+    <div className="rounded-xl border border-[#10b981]/30 bg-white/70 px-3 py-2 text-xs dark:bg-black/25">
+      <div className="font-semibold text-[var(--text-primary)]">{label}</div>
+      <div className="mt-0.5 font-mono text-[11px] tabular-nums text-emerald-700 dark:text-[#6ee7b7]">
         {formatCount(sumCounts(counts))} lignes traitées
       </div>
     </div>

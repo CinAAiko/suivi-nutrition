@@ -5,7 +5,24 @@ export type DvdPresenceStatus = 'on_shelf' | 'loaned' | 'missing';
 export type DvdTab = 'collection' | 'shelves' | 'random' | 'lists' | 'settings';
 export type DvdSection = 'library' | 'wishlist';
 export type DvdPoolDrawMode = 'fair' | 'weighted';
-export type DvdSortOption = 'title_asc' | 'rating_desc' | 'year_desc';
+export type DvdSortOption =
+  | 'title_asc'
+  | 'rating_desc'
+  | 'rating_asc'
+  | 'year_desc'
+  | 'year_asc'
+  | 'created_desc'
+  | 'created_asc';
+
+export const DVD_SORT_OPTIONS: readonly DvdSortOption[] = [
+  'title_asc',
+  'rating_desc',
+  'rating_asc',
+  'year_desc',
+  'year_asc',
+  'created_desc',
+  'created_asc',
+] as const;
 export type DvdCollectionViewMode = 'grid' | 'detailed';
 export type DvdListViewMode = 'simple' | 'detailed';
 export type DvdWishlistFormat = 'DVD' | 'Blu-ray' | '4K' | 'Peu importe';
@@ -70,13 +87,17 @@ export const DVD_SUGGESTED_SOURCES: readonly string[] = [
   'Streaming',
 ] as const;
 
+export const DVD_OWNER_FILTER_FAMILY = '__family__' as const;
+
 export const DVD_STORAGE_KEYS = {
   localDb: 'dvd_local_db_v1',
   activeMemberId: 'dvd_active_member_id',
   collectionViewMode: 'dvd_collection_view_mode',
+  collectionSortMode: 'dvd_collection_sort_mode',
   tempListsViewMode: 'dvd_temp_lists_view_mode',
   permListsViewMode: 'dvd_perm_lists_view_mode',
   wishlistViewMode: 'dvd_wishlist_view_mode',
+  lastLocation: 'dvd_last_location',
 } as const;
 
 export interface DvdMember {
@@ -127,6 +148,7 @@ export interface DvdItem {
   presence_status: DvdPresenceStatus;
   loaned_to: string | null;
   loaned_at: string | null;
+  owner_member_ids: string[];
   is_exact: boolean;
   note: string | null;
   created_at: string;
@@ -145,6 +167,7 @@ export interface DvdSeason {
   presence_status: DvdPresenceStatus | null;
   loaned_to: string | null;
   loaned_at: string | null;
+  owner_member_ids: string[];
 }
 
 export interface DvdWatch {
@@ -300,6 +323,7 @@ export interface DvdCollectionFilters {
   format: string;
   roomId: string;
   locationId: string;
+  ownerFilter: string;
   focusFilter: DvdFocusFilter | null;
   sortBy: DvdSortOption;
 }
@@ -325,6 +349,7 @@ export interface DvdSeasonInput {
   presence_status?: DvdPresenceStatus | null;
   loaned_to?: string | null;
   loaned_at?: string | null;
+  owner_member_ids?: string[];
 }
 
 export interface DvdItemInput {
@@ -350,6 +375,7 @@ export interface DvdItemInput {
   presence_status: DvdPresenceStatus;
   loaned_to: string | null;
   loaned_at: string | null;
+  owner_member_ids?: string[];
   is_exact: boolean;
   note: string | null;
   seasons: DvdSeasonInput[];

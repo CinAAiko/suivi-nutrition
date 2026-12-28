@@ -37,6 +37,7 @@ import {
   roundMacro,
   roundSalt,
 } from './nutrition';
+import { matchesAllTokens } from './nutritionSearch';
 import { getSupabaseClient, isSupabaseConfigured } from './supabase';
 import { fetchAllRows, insertInChunks } from './supabaseTransfer';
 
@@ -1212,6 +1213,7 @@ export async function searchPastMealItems(
   limit = 50,
 ): Promise<PastMealItemRow[]> {
   const safeLimit = Math.min(Math.max(limit, 1), 100);
+  const trimmedQuery = query.trim();
   const sb = getSupabaseClient();
   if (!sb) {
     const db = readLocalDb();
@@ -1221,12 +1223,11 @@ export async function searchPastMealItems(
         mealsById.set(m.id, m);
       }
     }
-    const q = query.trim().toLowerCase();
     const rows: PastMealItemRow[] = [];
     for (const it of db.meal_items) {
       const meal = mealsById.get(it.meal_id);
       if (!meal) continue;
-      if (q && !it.name.toLowerCase().includes(q)) continue;
+      if (trimmedQuery && !matchesAllTokens(it.name, trimmedQuery)) continue;
       rows.push({
         id: it.id,
         meal_id: it.meal_id,
@@ -1259,13 +1260,15 @@ export async function searchPastMealItems(
     return deduped;
   }
 
+  // Fetch up to 100 rows without SQL ILIKE when searching so accent-, ligature-,
+  // separator-, word-order-, and plural-insensitive matching runs client-side.
   const { data, error } = await sb.rpc('search_past_meal_items', {
     p_profile_id: profileId,
-    p_query: query.trim(),
-    p_limit: safeLimit,
+    p_query: '',
+    p_limit: trimmedQuery ? 100 : safeLimit,
   });
   if (error) throw error;
-  return (data ?? []).map((row: Record<string, unknown>) => {
+  const mapped = (data ?? []).map((row: Record<string, unknown>) => {
     const unitRaw = String(row.unit ?? 'g');
     const unit: ItemUnit =
       unitRaw === 'ml' || unitRaw === 'unité' || unitRaw === 'portion' ? unitRaw : 'g';
@@ -1278,7 +1281,7 @@ export async function searchPastMealItems(
       food_id: row.food_id ? String(row.food_id) : null,
       recipe_id: row.recipe_id ? String(row.recipe_id) : null,
       name: String(row.name ?? ''),
-      food_type: row.food_type === 'drink' ? 'drink' : 'solid',
+      food_type: (row.food_type === 'drink' ? 'drink' : 'solid') as FoodType,
       quantity: Number(row.quantity) || 0,
       unit,
       is_exact: row.is_exact !== false,
@@ -1286,6 +1289,10 @@ export async function searchPastMealItems(
       ...extractMacros(row as Partial<Macros>),
     };
   });
+  if (!trimmedQuery) return mapped;
+  return mapped
+    .filter((row: PastMealItemRow) => matchesAllTokens(row.name, trimmedQuery))
+    .slice(0, safeLimit);
 }
 
 // =============================================================================

@@ -90,7 +90,7 @@ export function DvdLocationSelect({
               }
             }
           }}
-          className="w-full rounded-xl border border-[#27272a] bg-zinc-950 px-2.5 py-2 text-[16px] text-white focus:border-[#f59e0b] focus:outline-none"
+          className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 text-[16px] text-[var(--text-primary)] focus:border-[#f59e0b] focus:outline-none"
         >
           <option value="">Toutes les pièces</option>
           {sortedRooms.map((room) => (
@@ -112,7 +112,7 @@ export function DvdLocationSelect({
             const nextLocId = e.target.value || null;
             onChange({ location_id: nextLocId, shelf_level: null });
           }}
-          className="rounded-xl border border-[#27272a] bg-zinc-950 px-2.5 py-2 text-[16px] text-white focus:border-[#f59e0b] focus:outline-none"
+          className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 text-[16px] text-[var(--text-primary)] focus:border-[#f59e0b] focus:outline-none"
         >
           <option value="">{allowInheritLabel ?? 'Étagère…'}</option>
           {hasRooms && !selectedRoomFilter
@@ -144,7 +144,7 @@ export function DvdLocationSelect({
                 : null,
             })
           }
-          className="rounded-xl border border-[#27272a] bg-zinc-950 px-2.5 py-2 text-[16px] text-white focus:border-[#f59e0b] focus:outline-none disabled:opacity-40"
+          className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 text-[16px] text-[var(--text-primary)] focus:border-[#f59e0b] focus:outline-none disabled:opacity-40"
         >
           <option value="">Étage…</option>
           {selectedLocation &&

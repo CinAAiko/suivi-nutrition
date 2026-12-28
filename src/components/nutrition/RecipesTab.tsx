@@ -53,6 +53,11 @@ import {
   type RecipeItemInput,
 } from '@/lib/dataStore';
 import {
+  getSearchRelevanceScore,
+  matchesAllTokens,
+  normalizeSearchText,
+} from '@/lib/nutritionSearch';
+import {
   EMPTY_MACRO_STRINGS,
   MacroInputsGrid,
   type MacroInputStrings,
@@ -174,18 +179,15 @@ export function RecipesTab({
   useEffect(() => {
     if (!editorOpen || ingSource !== 'history' || historySubMode !== 'items') return;
     let active = true;
-    const timer = setTimeout(() => {
-      searchPastMealItems(profileId, ingSearch, 50)
-        .then((rows) => {
-          if (active) setPastItems(rows);
-        })
-        .catch(() => {});
-    }, 150);
+    searchPastMealItems(profileId, '', 100)
+      .then((rows) => {
+        if (active) setPastItems(rows);
+      })
+      .catch(() => {});
     return () => {
       active = false;
-      clearTimeout(timer);
     };
-  }, [editorOpen, ingSource, historySubMode, ingSearch, profileId]);
+  }, [editorOpen, ingSource, historySubMode, profileId]);
 
   const openNewEditor = () => {
     setEditingRecipeId(null);
@@ -238,27 +240,44 @@ export function RecipesTab({
   };
 
   const filteredRecipes = useMemo(() => {
-    const q = search.trim().toLowerCase();
     return recipes.filter(
       (r) =>
-        (!q || r.name.toLowerCase().includes(q)) &&
-        (filterCat === 'Tous' || r.categories.includes(filterCat)),
+        (filterCat === 'Tous' || r.categories.includes(filterCat)) &&
+        matchesAllTokens(
+          [r.name, r.note ?? '', ...r.items.map((it) => it.name)].join(' '),
+          search,
+        ),
     );
   }, [recipes, search, filterCat]);
 
   const filteredCatalogFoods = useMemo(() => {
-    const q = ingSearch.trim().toLowerCase();
-    return foods.filter((f) => !q || f.name.toLowerCase().includes(q));
+    const matched = foods.filter((f) => matchesAllTokens(f.name, ingSearch));
+    if (!normalizeSearchText(ingSearch)) return matched;
+    return [...matched].sort((a, b) => {
+      const diff =
+        getSearchRelevanceScore(b.name, ingSearch) -
+        getSearchRelevanceScore(a.name, ingSearch);
+      if (diff !== 0) return diff;
+      return a.name.localeCompare(b.name, 'fr');
+    });
   }, [foods, ingSearch]);
 
+  const filteredPastItems = useMemo(
+    () =>
+      pastItems
+        .filter((row) => matchesAllTokens(row.name, ingSearch))
+        .slice(0, 50),
+    [pastItems, ingSearch],
+  );
+
   const filteredMealsForImport = useMemo(() => {
-    const q = ingSearch.trim().toLowerCase();
     return meals
-      .filter((m) => {
-        if (!q) return true;
-        if (m.title?.toLowerCase().includes(q)) return true;
-        return m.items.some((it) => it.name.toLowerCase().includes(q));
-      })
+      .filter((m) =>
+        matchesAllTokens(
+          [m.title ?? '', m.note ?? '', ...m.items.map((it) => it.name)].join(' '),
+          ingSearch,
+        ),
+      )
       .slice(0, 25);
   }, [meals, ingSearch]);
 
@@ -567,12 +586,12 @@ export function RecipesTab({
           <button
             type="button"
             onClick={() => setEditorOpen(false)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#27272a] bg-[#121216] px-3 py-2 text-xs font-medium text-zinc-300"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-300"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Retour
           </button>
-          <h2 className="text-sm font-bold text-white">
+          <h2 className="text-sm font-bold text-[var(--text-primary)]">
             {editingRecipeId ? 'Modifier la recette' : 'Nouvelle recette'}
           </h2>
           <button
@@ -586,13 +605,13 @@ export function RecipesTab({
         </div>
 
         {/* Infos générales & Portionnement */}
-        <section className="space-y-3 rounded-3xl border border-[#27272a] bg-[#121216] p-4">
+        <section className="space-y-3 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-4">
           <input
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Nom de la recette"
-            className="w-full rounded-2xl border border-[#27272a] bg-zinc-950 px-3.5 py-2.5 text-sm font-medium text-white placeholder-zinc-500 outline-none focus:border-[#10b981]"
+            className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-sm font-medium text-[var(--text-primary)] placeholder-zinc-400 dark:placeholder-zinc-500 outline-none focus:border-[#10b981]"
           />
 
           <div className="flex flex-wrap gap-1.5">
@@ -605,8 +624,8 @@ export function RecipesTab({
                   onClick={() => toggleCategory(cat)}
                   className={`rounded-full border px-3 py-1 text-[11px] font-medium ${
                     active
-                      ? 'border-[#10b981] bg-[#10b981]/20 text-[#10b981]'
-                      : 'border-[#27272a] bg-zinc-950 text-zinc-400'
+                      ? 'border-[#10b981] bg-[#10b981]/20 text-emerald-700 dark:text-[#10b981]'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
                   }`}
                 >
                   {cat}
@@ -617,7 +636,7 @@ export function RecipesTab({
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                 Nombre de portions
               </label>
               <input
@@ -625,19 +644,19 @@ export function RecipesTab({
                 inputMode="decimal"
                 value={servings}
                 onChange={(e) => setServings(e.target.value)}
-                className="w-full rounded-xl border border-[#27272a] bg-zinc-950 px-3 py-2 text-xs font-semibold tabular-nums text-white outline-none focus:border-[#10b981]"
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-semibold tabular-nums text-[var(--text-primary)] outline-none focus:border-[#10b981]"
               />
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                 Type
               </label>
-              <div className="grid grid-cols-2 rounded-xl border border-[#27272a] bg-zinc-950 p-0.5">
+              <div className="grid grid-cols-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
                 <button
                   type="button"
                   onClick={() => setIsLiquid(false)}
                   className={`rounded-lg py-1.5 text-[11px] font-semibold ${
-                    !isLiquid ? 'bg-zinc-800 text-white' : 'text-zinc-400'
+                    !isLiquid ? 'bg-zinc-200 dark:bg-zinc-800 text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'
                   }`}
                 >
                   Solide
@@ -646,7 +665,7 @@ export function RecipesTab({
                   type="button"
                   onClick={() => setIsLiquid(true)}
                   className={`rounded-lg py-1.5 text-[11px] font-semibold ${
-                    isLiquid ? 'bg-zinc-800 text-white' : 'text-zinc-400'
+                    isLiquid ? 'bg-zinc-200 dark:bg-zinc-800 text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'
                   }`}
                 >
                   Liquide
@@ -657,14 +676,14 @@ export function RecipesTab({
 
           <div>
             <div className="mb-1 flex items-center justify-between gap-2">
-              <label className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+              <label className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                 Poids total cuit/final ({isLiquid ? 'ml' : 'g'}, optionnel)
               </label>
               {ingredientsSumWeight > 0 && (
                 <button
                   type="button"
                   onClick={() => setTotalWeight(String(ingredientsSumWeight))}
-                  className="text-[10px] font-semibold text-[#10b981] hover:underline"
+                  className="text-[10px] font-semibold text-emerald-700 dark:text-[#10b981] hover:underline"
                 >
                   Utiliser la somme ({ingredientsSumWeight} {isLiquid ? 'ml' : 'g'})
                 </button>
@@ -676,7 +695,7 @@ export function RecipesTab({
               value={totalWeight}
               onChange={(e) => setTotalWeight(e.target.value)}
               placeholder="Permet de logger aussi au gramme / ml"
-              className="w-full rounded-xl border border-[#27272a] bg-zinc-950 px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-[#10b981]"
+              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder-zinc-400 dark:placeholder-zinc-500 outline-none focus:border-[#10b981]"
             />
           </div>
 
@@ -685,17 +704,17 @@ export function RecipesTab({
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder="Note / préparation (optionnel)"
-            className="w-full rounded-xl border border-[#27272a] bg-zinc-950 px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-[#10b981]"
+            className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder-zinc-400 dark:placeholder-zinc-500 outline-none focus:border-[#10b981]"
           />
         </section>
 
         {/* Synthèse en direct (3 vues) */}
-        <section className="space-y-3 rounded-3xl border border-[#10b981]/40 bg-[#121216] p-4">
-          <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#10b981]">
+        <section className="space-y-3 rounded-3xl border border-[#10b981]/40 bg-[var(--bg-card)] p-4">
+          <h3 className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-[#10b981]">
             Synthèse en direct
           </h3>
           <div>
-            <p className="mb-1 text-[10px] font-semibold text-zinc-400">
+            <p className="mb-1 text-[10px] font-semibold text-[var(--text-secondary)]">
               Par portion (1 / {formatNumber(liveServings, 2)})
             </p>
             <MacroSummaryRow
@@ -704,7 +723,7 @@ export function RecipesTab({
             />
           </div>
           <div>
-            <p className="mb-1 text-[10px] font-semibold text-zinc-400">
+            <p className="mb-1 text-[10px] font-semibold text-[var(--text-secondary)]">
               Total recette
             </p>
             <MacroSummaryRow
@@ -715,7 +734,7 @@ export function RecipesTab({
           </div>
           {livePer100Macros && (
             <div>
-              <p className="mb-1 text-[10px] font-semibold text-zinc-400">
+              <p className="mb-1 text-[10px] font-semibold text-[var(--text-secondary)]">
                 Pour 100{isLiquid ? 'ml' : 'g'}
               </p>
               <MacroSummaryRow
@@ -728,12 +747,12 @@ export function RecipesTab({
         </section>
 
         {/* Liste des ingrédients ajoutés */}
-        <section className="space-y-2.5 rounded-3xl border border-[#27272a] bg-[#121216] p-4">
-          <h3 className="text-xs font-semibold text-white">
+        <section className="space-y-2.5 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-4">
+          <h3 className="text-xs font-semibold text-[var(--text-primary)]">
             Ingrédients ({items.length})
           </h3>
           {items.length === 0 ? (
-            <p className="rounded-2xl border border-dashed border-[#27272a] py-5 text-center text-xs text-zinc-500">
+            <p className="rounded-2xl border border-dashed border-[var(--border-subtle)] py-5 text-center text-xs text-[var(--text-muted)]">
               Aucun ingrédient ajouté. Utilisez une des 3 sources ci-dessous.
             </p>
           ) : (
@@ -741,23 +760,23 @@ export function RecipesTab({
               {items.map((it) => (
                 <div
                   key={it.clientId}
-                  className="rounded-2xl border border-[#27272a] bg-zinc-950/70 p-3"
+                  className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="truncate text-xs font-semibold text-white">
+                        <span className="truncate text-xs font-semibold text-[var(--text-primary)]">
                           {it.name}
                         </span>
-                        <span className="rounded-full bg-zinc-800 px-1.5 py-0.5 text-[9px] font-medium text-zinc-300">
+                        <span className="rounded-full bg-zinc-200 dark:bg-zinc-800 px-1.5 py-0.5 text-[9px] font-medium text-zinc-700 dark:text-zinc-300">
                           {sourceBadgeLabel[it.source_type]}
                         </span>
                         {it.is_exact ? (
-                          <span className="rounded-full bg-[#10b981]/15 px-1.5 py-0.5 text-[9px] font-semibold text-[#10b981]">
+                          <span className="rounded-full bg-[#10b981]/15 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-700 dark:text-[#10b981]">
                             ✓ Sûr
                           </span>
                         ) : (
-                          <span className="rounded-full bg-[#9333ea]/20 px-1.5 py-0.5 text-[9px] font-semibold text-purple-300">
+                          <span className="rounded-full bg-purple-500/15 dark:bg-[#9333ea]/20 px-1.5 py-0.5 text-[9px] font-semibold text-purple-700 dark:text-purple-300">
                             Estimation
                           </span>
                         )}
@@ -790,15 +809,15 @@ export function RecipesTab({
                           handleIngredientQtyChange(it.clientId, e.target.value)
                         }
                         onBlur={() => handleIngredientQtyBlur(it.clientId)}
-                        className="w-16 rounded-lg border border-[#27272a] bg-[#121216] px-2 py-1 text-right text-[16px] font-semibold tabular-nums text-white outline-none focus:border-[#10b981]"
+                        className="w-16 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1 text-right text-[16px] font-semibold tabular-nums text-[var(--text-primary)] outline-none focus:border-[#10b981]"
                       />
-                      <span className="text-[10px] text-zinc-400">{it.unit}</span>
+                      <span className="text-[10px] text-[var(--text-secondary)]">{it.unit}</span>
                       <button
                         type="button"
                         onClick={() => setEditingIngredient(it)}
                         aria-label={`Éditer macros de ${it.name}`}
                         title="Éditer macros"
-                        className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 hover:text-[#10b981]"
+                        className="rounded-lg p-1 text-[var(--text-secondary)] hover:bg-zinc-200 dark:hover:bg-zinc-200 dark:bg-zinc-800 hover:text-emerald-700 dark:text-[#10b981]"
                       >
                         <Pencil className="h-3.5 w-3.5" />
                       </button>
@@ -810,7 +829,7 @@ export function RecipesTab({
                           );
                           handleIngredientQtyBlur(it.clientId);
                         }}
-                        className="rounded-lg p-1 text-zinc-500 hover:bg-red-500/15 hover:text-red-400"
+                        className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-red-500/15 hover:text-red-600 dark:text-red-400"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -823,12 +842,12 @@ export function RecipesTab({
         </section>
 
         {/* Ajout d'ingrédients (3 sources) */}
-        <section className="space-y-3 rounded-3xl border border-[#27272a] bg-[#121216] p-4">
-          <h3 className="text-xs font-semibold text-white">
+        <section className="space-y-3 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-4">
+          <h3 className="text-xs font-semibold text-[var(--text-primary)]">
             Ajouter un ingrédient
           </h3>
 
-          <div className="grid grid-cols-3 rounded-2xl border border-[#27272a] bg-zinc-950 p-1">
+          <div className="grid grid-cols-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1">
             {(
               [
                 { id: 'catalog', label: 'Catalogue' },
@@ -843,7 +862,7 @@ export function RecipesTab({
                 className={`rounded-xl py-1.5 text-[11px] font-semibold transition ${
                   ingSource === src.id
                     ? 'bg-[#10b981] text-black'
-                    : 'text-zinc-400'
+                    : 'text-[var(--text-secondary)]'
                 }`}
               >
                 {src.label}
@@ -854,17 +873,17 @@ export function RecipesTab({
           {ingSource === 'catalog' && (
             <div className="space-y-2.5">
               <div className="relative">
-                <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+                <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
                 <input
                   type="text"
                   value={ingSearch}
                   onChange={(e) => setIngSearch(e.target.value)}
                   placeholder="Rechercher un aliment partagé..."
-                  className="w-full rounded-xl border border-[#27272a] bg-zinc-950 py-2 pl-8 pr-3 text-xs text-white placeholder-zinc-500 outline-none focus:border-[#10b981]"
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-2 pl-8 pr-3 text-xs text-[var(--text-primary)] placeholder-zinc-400 dark:placeholder-zinc-500 outline-none focus:border-[#10b981]"
                 />
               </div>
               {filteredCatalogFoods.length === 0 ? (
-                <p className="py-3 text-center text-xs text-zinc-500">
+                <p className="py-3 text-center text-xs text-[var(--text-muted)]">
                   Aucun aliment dans le catalogue. Utilisez l&apos;onglet Manuel /
                   Est.
                 </p>
@@ -883,19 +902,19 @@ export function RecipesTab({
                         }}
                         className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs ${
                           active
-                            ? 'border-[#10b981] bg-[#10b981]/15 text-white'
-                            : 'border-[#27272a] bg-zinc-950/70 text-zinc-200'
+                            ? 'border-[#10b981] bg-[#10b981]/15 text-[var(--text-primary)]'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-zinc-800 dark:text-zinc-200'
                         }`}
                       >
                         <div className="flex min-w-0 items-center gap-1.5">
                           <span className="truncate font-medium">{food.name}</span>
                           {defaultBadge && (
-                            <span className="shrink-0 text-[10px] font-medium tabular-nums text-zinc-400">
+                            <span className="shrink-0 text-[10px] font-medium tabular-nums text-[var(--text-secondary)]">
                               {defaultBadge}
                             </span>
                           )}
                         </div>
-                        <span className="shrink-0 text-[10px] text-zinc-400">
+                        <span className="shrink-0 text-[10px] text-[var(--text-secondary)]">
                           {formatNumber(food.calories, 0)} kcal /{' '}
                           {food.ref_basis === 'per_unit'
                             ? 'unité'
@@ -915,7 +934,7 @@ export function RecipesTab({
                     inputMode="decimal"
                     value={catalogQty}
                     onChange={(e) => setCatalogQty(e.target.value)}
-                    className="w-24 rounded-xl border border-[#27272a] bg-zinc-950 px-3 py-2 text-right text-xs font-semibold text-white outline-none"
+                    className="w-24 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-right text-xs font-semibold text-[var(--text-primary)] outline-none"
                   />
                   <button
                     type="button"
@@ -931,14 +950,14 @@ export function RecipesTab({
 
           {ingSource === 'history' && (
             <div className="space-y-2.5">
-              <div className="grid grid-cols-2 rounded-xl border border-[#27272a] bg-zinc-950 p-1">
+              <div className="grid grid-cols-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1">
                 <button
                   type="button"
                   onClick={() => setHistorySubMode('items')}
                   className={`rounded-lg py-1 text-[11px] font-semibold ${
                     historySubMode === 'items'
-                      ? 'bg-zinc-800 text-white'
-                      : 'text-zinc-400'
+                      ? 'bg-zinc-200 dark:bg-zinc-800 text-[var(--text-primary)]'
+                      : 'text-[var(--text-secondary)]'
                   }`}
                 >
                   Entrées passées
@@ -948,8 +967,8 @@ export function RecipesTab({
                   onClick={() => setHistorySubMode('meals')}
                   className={`rounded-lg py-1 text-[11px] font-semibold ${
                     historySubMode === 'meals'
-                      ? 'bg-zinc-800 text-white'
-                      : 'text-zinc-400'
+                      ? 'bg-zinc-200 dark:bg-zinc-800 text-[var(--text-primary)]'
+                      : 'text-[var(--text-secondary)]'
                   }`}
                 >
                   Importer un repas
@@ -960,20 +979,20 @@ export function RecipesTab({
                 value={ingSearch}
                 onChange={(e) => setIngSearch(e.target.value)}
                 placeholder="Rechercher..."
-                className="w-full rounded-xl border border-[#27272a] bg-zinc-950 px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-[#10b981]"
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder-zinc-400 dark:placeholder-zinc-500 outline-none focus:border-[#10b981]"
               />
               {historySubMode === 'items' ? (
                 <div className="max-h-48 space-y-1.5 overflow-y-auto">
-                  {pastItems.map((row) => (
+                  {filteredPastItems.map((row) => (
                     <div
                       key={row.id}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-[#27272a] bg-zinc-950/70 px-3 py-2"
+                      className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2"
                     >
                       <div className="min-w-0">
-                        <div className="truncate text-xs font-medium text-white">
+                        <div className="truncate text-xs font-medium text-[var(--text-primary)]">
                           {row.name}
                         </div>
-                        <div className="text-[10px] text-zinc-500">
+                        <div className="text-[10px] text-[var(--text-muted)]">
                           {formatNumber(row.quantity, 1)} {row.unit} ·{' '}
                           {formatFrenchShortDate(row.local_date)}
                         </div>
@@ -982,7 +1001,7 @@ export function RecipesTab({
                         <button
                           type="button"
                           onClick={() => handleAddHistoryIngredient(row)}
-                          className="rounded-lg bg-[#10b981]/20 px-2.5 py-1 text-[11px] font-semibold text-[#10b981]"
+                          className="rounded-lg bg-[#10b981]/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-[#10b981]"
                         >
                           + Ajouter
                         </button>
@@ -1013,15 +1032,15 @@ export function RecipesTab({
                               'success',
                             );
                           }}
-                          className="rounded-lg border border-[#27272a] bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-[#38bdf8]"
+                          className="rounded-lg border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-sky-700 dark:text-[#38bdf8]"
                         >
                           Copier en libre
                         </button>
                       </div>
                     </div>
                   ))}
-                  {pastItems.length === 0 && (
-                    <p className="py-3 text-center text-xs text-zinc-500">
+                  {filteredPastItems.length === 0 && (
+                    <p className="py-3 text-center text-xs text-[var(--text-muted)]">
                       Aucune entrée passée.
                     </p>
                   )}
@@ -1031,13 +1050,13 @@ export function RecipesTab({
                   {filteredMealsForImport.map((meal) => (
                     <div
                       key={meal.id}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-[#27272a] bg-zinc-950/70 px-3 py-2"
+                      className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2"
                     >
                       <div className="min-w-0">
-                        <div className="truncate text-xs font-medium text-white">
+                        <div className="truncate text-xs font-medium text-[var(--text-primary)]">
                           {deriveMealTitle(meal.items, meal.title)}
                         </div>
-                        <div className="text-[10px] text-zinc-500">
+                        <div className="text-[10px] text-[var(--text-muted)]">
                           {meal.items.length} ingrédient(s) ·{' '}
                           {formatFrenchShortDate(meal.local_date)}
                         </div>
@@ -1045,14 +1064,14 @@ export function RecipesTab({
                       <button
                         type="button"
                         onClick={() => handleImportWholeMeal(meal)}
-                        className="shrink-0 rounded-lg bg-[#10b981]/20 px-2.5 py-1 text-[11px] font-semibold text-[#10b981]"
+                        className="shrink-0 rounded-lg bg-[#10b981]/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-[#10b981]"
                       >
                         Importer
                       </button>
                     </div>
                   ))}
                   {filteredMealsForImport.length === 0 && (
-                    <p className="py-3 text-center text-xs text-zinc-500">
+                    <p className="py-3 text-center text-xs text-[var(--text-muted)]">
                       Aucun repas passé.
                     </p>
                   )}
@@ -1063,14 +1082,14 @@ export function RecipesTab({
 
           {ingSource === 'manual' && (
             <div className="space-y-2.5">
-              <div className="grid grid-cols-2 rounded-xl border border-[#27272a] bg-zinc-950 p-1">
+              <div className="grid grid-cols-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1">
                 <button
                   type="button"
                   onClick={() => setManualExact(true)}
                   className={`flex items-center justify-center gap-1 rounded-lg py-1 text-[11px] font-semibold ${
                     manualExact
-                      ? 'bg-[#10b981]/20 text-[#10b981]'
-                      : 'text-zinc-400'
+                      ? 'bg-[#10b981]/20 text-emerald-700 dark:text-[#10b981]'
+                      : 'text-[var(--text-secondary)]'
                   }`}
                 >
                   <Check className="h-3 w-3" /> Valeur Exacte
@@ -1080,8 +1099,8 @@ export function RecipesTab({
                   onClick={() => setManualExact(false)}
                   className={`flex items-center justify-center gap-1 rounded-lg py-1 text-[11px] font-semibold ${
                     !manualExact
-                      ? 'bg-[#9333ea]/25 text-purple-300'
-                      : 'text-zinc-400'
+                      ? 'bg-purple-500/15 dark:bg-[#9333ea]/25 text-purple-700 dark:text-purple-300'
+                      : 'text-[var(--text-secondary)]'
                   }`}
                 >
                   <Sparkles className="h-3 w-3" /> Estimation
@@ -1092,7 +1111,7 @@ export function RecipesTab({
                 value={manualName}
                 onChange={(e) => setManualName(e.target.value)}
                 placeholder="Nom de l'ingrédient"
-                className="w-full rounded-xl border border-[#27272a] bg-zinc-950 px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-[#10b981]"
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder-zinc-400 dark:placeholder-zinc-500 outline-none focus:border-[#10b981]"
               />
               <div className="flex items-center gap-2">
                 <input
@@ -1100,27 +1119,27 @@ export function RecipesTab({
                   inputMode="decimal"
                   value={manualQty}
                   onChange={(e) => setManualQty(e.target.value)}
-                  className="w-20 rounded-xl border border-[#27272a] bg-zinc-950 px-2.5 py-2 text-right text-xs font-semibold text-white outline-none"
+                  className="w-20 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 text-right text-xs font-semibold text-[var(--text-primary)] outline-none"
                 />
                 <select
                   value={manualUnit}
                   onChange={(e) =>
                     setManualUnit(e.target.value as 'g' | 'ml' | 'unité')
                   }
-                  className="rounded-xl border border-[#27272a] bg-zinc-950 px-2 py-2 text-xs text-white outline-none"
+                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-2 text-xs text-[var(--text-primary)] outline-none"
                 >
                   <option value="g">g</option>
                   <option value="ml">ml</option>
                   <option value="unité">unité</option>
                 </select>
-                <div className="grid flex-1 grid-cols-2 rounded-xl border border-[#27272a] bg-zinc-950 p-0.5">
+                <div className="grid flex-1 grid-cols-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
                   <button
                     type="button"
                     onClick={() => setManualRefBasis('per_100')}
                     className={`rounded-lg py-1.5 text-[10px] font-semibold ${
                       manualRefBasis === 'per_100'
-                        ? 'bg-[#10b981]/20 text-[#10b981]'
-                        : 'text-zinc-400'
+                        ? 'bg-[#10b981]/20 text-emerald-700 dark:text-[#10b981]'
+                        : 'text-[var(--text-secondary)]'
                     }`}
                   >
                     100g/ml
@@ -1130,8 +1149,8 @@ export function RecipesTab({
                     onClick={() => setManualRefBasis('per_unit')}
                     className={`rounded-lg py-1.5 text-[10px] font-semibold ${
                       manualRefBasis === 'per_unit'
-                        ? 'bg-[#10b981]/20 text-[#10b981]'
-                        : 'text-zinc-400'
+                        ? 'bg-[#10b981]/20 text-emerald-700 dark:text-[#10b981]'
+                        : 'text-[var(--text-secondary)]'
                     }`}
                   >
                     1 unité
@@ -1196,8 +1215,8 @@ export function RecipesTab({
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <h2 className="text-base font-bold text-white">Recettes partagées</h2>
-          <p className="text-[11px] text-zinc-400">
+          <h2 className="text-base font-bold text-[var(--text-primary)]">Recettes partagées</h2>
+          <p className="text-[11px] text-[var(--text-secondary)]">
             Partagées entre les 2 profils · Macros des repas passés figées
           </p>
         </div>
@@ -1212,13 +1231,13 @@ export function RecipesTab({
       </div>
 
       <div className="relative">
-        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
         <input
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Rechercher une recette..."
-          className="w-full rounded-2xl border border-[#27272a] bg-[#121216] py-2.5 pl-9 pr-3 text-xs text-white placeholder-zinc-500 outline-none focus:border-[#10b981]"
+          className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] py-2.5 pl-9 pr-3 text-xs text-[var(--text-primary)] placeholder-zinc-400 dark:placeholder-zinc-500 outline-none focus:border-[#10b981]"
         />
       </div>
 
@@ -1231,7 +1250,7 @@ export function RecipesTab({
             className={`shrink-0 rounded-full border px-3 py-1 text-[11px] font-medium transition ${
               filterCat === cat
                 ? 'border-[#10b981] bg-[#10b981] text-black'
-                : 'border-[#27272a] bg-[#121216] text-zinc-400'
+                : 'border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)]'
             }`}
           >
             {cat}
@@ -1240,14 +1259,14 @@ export function RecipesTab({
       </div>
 
       {recipes.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-[#27272a] bg-[#121216] px-6 py-12 text-center">
-          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#10b981]/15 text-[#10b981]">
+        <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-card)] px-6 py-12 text-center">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#10b981]/15 text-emerald-700 dark:text-[#10b981]">
             <BookOpen className="h-6 w-6" />
           </div>
-          <p className="text-sm font-semibold text-white">
+          <p className="text-sm font-semibold text-[var(--text-primary)]">
             Aucune recette pour le moment
           </p>
-          <p className="mt-1 max-w-xs text-xs text-zinc-400">
+          <p className="mt-1 max-w-xs text-xs text-[var(--text-secondary)]">
             Combinez des aliments du catalogue, de l&apos;historique ou en saisie
             manuelle pour les réutiliser en 1 clic.
           </p>
@@ -1261,7 +1280,7 @@ export function RecipesTab({
           </button>
         </div>
       ) : filteredRecipes.length === 0 ? (
-        <p className="py-8 text-center text-xs text-zinc-500">
+        <p className="py-8 text-center text-xs text-[var(--text-muted)]">
           Aucune recette ne correspond à ce filtre.
         </p>
       ) : (
@@ -1271,26 +1290,26 @@ export function RecipesTab({
             return (
               <article
                 key={recipe.id}
-                className="space-y-3 rounded-3xl border border-[#27272a] bg-[#121216] p-4"
+                className="space-y-3 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-4"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <h3 className="truncate text-sm font-bold text-white">
+                      <h3 className="truncate text-sm font-bold text-[var(--text-primary)]">
                         {recipe.name}
                       </h3>
                       {stats.isExact ? (
-                        <span className="inline-flex items-center gap-0.5 rounded-full bg-[#10b981]/15 px-2 py-0.5 text-[10px] font-semibold text-[#10b981]">
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-[#10b981]/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-[#10b981]">
                           <Check className="h-3 w-3" /> Sûr
                         </span>
                       ) : (
-                        <span className="rounded-full bg-[#9333ea]/25 px-2 py-0.5 text-[10px] font-semibold text-purple-300">
+                        <span className="rounded-full bg-purple-500/15 dark:bg-[#9333ea]/25 px-2 py-0.5 text-[10px] font-semibold text-purple-700 dark:text-purple-300">
                           Estimation ({stats.estimatedCount}/{recipe.items.length}{' '}
                           estimés)
                         </span>
                       )}
                     </div>
-                    <p className="mt-0.5 text-[11px] text-zinc-400">
+                    <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
                       {recipe.items.length} ingrédient
                       {recipe.items.length > 1 ? 's' : ''} ·{' '}
                       {formatNumber(recipe.servings, 2)} portion
@@ -1302,9 +1321,9 @@ export function RecipesTab({
                   </div>
                 </div>
 
-                <div className="space-y-2 rounded-2xl border border-[#27272a] bg-zinc-950/60 p-3">
+                <div className="space-y-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
                   <div>
-                    <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                    <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                       Par portion
                     </p>
                     <MacroSummaryRow
@@ -1312,9 +1331,9 @@ export function RecipesTab({
                       addedSugars={stats.perServingAddedSugars}
                     />
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#27272a]/70 pt-2">
-                    <div className="text-[10px] text-zinc-400">
-                      <span className="font-semibold text-zinc-300">Total :</span>{' '}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
+                    <div className="text-[10px] text-[var(--text-secondary)]">
+                      <span className="font-semibold text-zinc-700 dark:text-zinc-300">Total :</span>{' '}
                       {formatNumber(stats.totalMacros.calories, 0)} kcal ·{' '}
                       {formatNumber(stats.totalMacros.protein, 1)}g prot. ·{' '}
                       <span style={{ color: '#f43f5e' }}>
@@ -1326,8 +1345,8 @@ export function RecipesTab({
                       </span>
                     </div>
                     {stats.per100Macros && (
-                      <div className="text-[10px] text-zinc-400">
-                        <span className="font-semibold text-zinc-300">
+                      <div className="text-[10px] text-[var(--text-secondary)]">
+                        <span className="font-semibold text-zinc-700 dark:text-zinc-300">
                           /100{recipe.is_liquid ? 'ml' : 'g'} :
                         </span>{' '}
                         {formatNumber(stats.per100Macros.calories, 0)} kcal ·{' '}
@@ -1353,7 +1372,7 @@ export function RecipesTab({
                     type="button"
                     onClick={() => openEditEditor(recipe)}
                     title="Modifier"
-                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#27272a] bg-zinc-950 text-zinc-300 hover:text-white"
+                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-zinc-700 dark:text-zinc-300 hover:text-[var(--text-primary)]"
                   >
                     <Pencil className="h-3.5 w-3.5" />
                   </button>
@@ -1361,7 +1380,7 @@ export function RecipesTab({
                     type="button"
                     onClick={() => onDuplicateRecipe(recipe)}
                     title="Dupliquer"
-                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#27272a] bg-zinc-950 text-zinc-300 hover:text-white"
+                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-zinc-700 dark:text-zinc-300 hover:text-[var(--text-primary)]"
                   >
                     <Copy className="h-3.5 w-3.5" />
                   </button>
@@ -1369,7 +1388,7 @@ export function RecipesTab({
                     type="button"
                     onClick={() => setDeleteTarget(recipe)}
                     title="Supprimer"
-                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#27272a] bg-zinc-950 text-red-400 hover:bg-red-500/15"
+                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-red-600 dark:text-red-400 hover:bg-red-500/15"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>

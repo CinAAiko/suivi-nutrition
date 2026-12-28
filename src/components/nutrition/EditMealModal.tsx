@@ -45,6 +45,11 @@ import {
 import type { ParsedAiFoodData } from '@/lib/aiJson';
 import { searchPastMealItems, type MealInput, type MealItemInput } from '@/lib/dataStore';
 import {
+  getSearchRelevanceScore,
+  matchesAllTokens,
+  normalizeSearchText,
+} from '@/lib/nutritionSearch';
+import {
   EMPTY_MACRO_STRINGS,
   MacroInputsGrid,
   type MacroInputStrings,
@@ -133,7 +138,7 @@ export function EditMealModal({
   useEffect(() => {
     if (!meal || addMode !== 'history') return;
     let active = true;
-    searchPastMealItems(profileId, search, 50)
+    searchPastMealItems(profileId, '', 100)
       .then((rows) => {
         if (active) setPastItems(rows);
       })
@@ -141,31 +146,53 @@ export function EditMealModal({
     return () => {
       active = false;
     };
-  }, [meal, addMode, search, profileId]);
+  }, [meal, addMode, profileId]);
 
   const totalMacros = useMemo(() => sumMacros(items), [items]);
   const totalAddedSugars = useMemo(() => sumAddedSugars(items), [items]);
 
   const filteredFoods = useMemo(() => {
     if (filterCat === 'Recettes') return [];
-    const q = search.trim().toLowerCase();
-    return foods.filter(
+    const matched = foods.filter(
       (f) =>
-        (!q || f.name.toLowerCase().includes(q)) &&
-        (filterCat === 'Tous' || f.categories.includes(filterCat)),
+        (filterCat === 'Tous' || f.categories.includes(filterCat)) &&
+        matchesAllTokens(f.name, search),
     );
+    if (!normalizeSearchText(search)) return matched;
+    return [...matched].sort((a, b) => {
+      const diff =
+        getSearchRelevanceScore(b.name, search) -
+        getSearchRelevanceScore(a.name, search);
+      if (diff !== 0) return diff;
+      return a.name.localeCompare(b.name, 'fr');
+    });
   }, [foods, search, filterCat]);
 
   const filteredRecipes = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return recipes.filter(
+    const matched = recipes.filter(
       (r) =>
-        (!q || r.name.toLowerCase().includes(q)) &&
         (filterCat === 'Tous' ||
           filterCat === 'Recettes' ||
-          r.categories.includes(filterCat)),
+          r.categories.includes(filterCat)) &&
+        matchesAllTokens(r.name, search),
     );
+    if (!normalizeSearchText(search)) return matched;
+    return [...matched].sort((a, b) => {
+      const diff =
+        getSearchRelevanceScore(b.name, search) -
+        getSearchRelevanceScore(a.name, search);
+      if (diff !== 0) return diff;
+      return a.name.localeCompare(b.name, 'fr');
+    });
   }, [recipes, search, filterCat]);
+
+  const filteredPastItems = useMemo(
+    () =>
+      pastItems
+        .filter((row) => matchesAllTokens(row.name, search))
+        .slice(0, 50),
+    [pastItems, search],
+  );
 
   if (!meal) return null;
 
@@ -385,22 +412,22 @@ export function EditMealModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-[#09090b]">
+    <div className="fixed inset-0 z-50 flex flex-col bg-[var(--bg-app)]">
       {/* Header */}
-      <header className="flex items-center justify-between border-b border-[#27272a] bg-[#0e0e12] px-4 py-3 safe-pt">
+      <header className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-3 safe-pt">
         <button
           type="button"
           onClick={onClose}
-          className="text-xs font-medium text-zinc-400 hover:text-white"
+          className="text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
         >
           Annuler
         </button>
-        <h2 className="text-sm font-bold text-white">Modifier le Repas</h2>
+        <h2 className="text-sm font-bold text-[var(--text-primary)]">Modifier le Repas</h2>
         <button
           type="button"
           onClick={handleSave}
           disabled={saving}
-          className="text-xs font-bold text-[#10b981] disabled:opacity-50"
+          className="text-xs font-bold text-emerald-700 dark:text-[#10b981] disabled:opacity-50"
         >
           {saving ? '...' : 'Enregistrer'}
         </button>
@@ -408,28 +435,28 @@ export function EditMealModal({
 
       <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4 pb-10">
         {/* Date, heure, titre & exactitude */}
-        <section className="space-y-3 rounded-3xl border border-[#27272a] bg-[#121216] p-4">
+        <section className="space-y-3 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-4">
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                 Date
               </label>
               <input
                 type="date"
                 value={localDate}
                 onChange={(e) => setLocalDate(e.target.value)}
-                className="w-full rounded-xl border border-[#27272a] bg-zinc-950 px-3 py-2 text-xs text-white outline-none"
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none"
               />
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                 Heure
               </label>
               <input
                 type="time"
                 value={timeHHmm}
                 onChange={(e) => setTimeHHmm(e.target.value)}
-                className="w-full rounded-xl border border-[#27272a] bg-zinc-950 px-3 py-2 text-xs text-white outline-none"
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none"
               />
             </div>
           </div>
@@ -439,10 +466,10 @@ export function EditMealModal({
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Titre du repas"
-            className="w-full rounded-xl border border-[#27272a] bg-zinc-950 px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-[#10b981]"
+            className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder-zinc-400 dark:placeholder-zinc-500 outline-none focus:border-[#10b981]"
           />
 
-          <label className="flex cursor-pointer items-center justify-between text-xs text-zinc-200">
+          <label className="flex cursor-pointer items-center justify-between text-xs text-zinc-800 dark:text-zinc-200">
             <span>Repas exact / certain</span>
             <input
               type="checkbox"
@@ -454,8 +481,8 @@ export function EditMealModal({
         </section>
 
         {/* Synthèse recalculée en temps réel */}
-        <section className="rounded-3xl border border-[#10b981]/60 bg-[#121216] p-4">
-          <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-[#10b981]">
+        <section className="rounded-3xl border border-[#10b981]/60 bg-[var(--bg-card)] p-4">
+          <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-[#10b981]">
             Synthèse du repas (recalculée en temps réel)
           </p>
           <MacroSummaryRow
@@ -466,18 +493,18 @@ export function EditMealModal({
         </section>
 
         {/* Composition du repas */}
-        <section className="space-y-2.5 rounded-3xl border border-[#27272a] bg-[#121216] p-4">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+        <section className="space-y-2.5 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-4">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
             Composition du repas ({items.length})
           </p>
           {items.map((item) => (
             <div
               key={item.clientId}
-              className="space-y-2 rounded-2xl border border-[#27272a] bg-zinc-950/70 p-3"
+              className="space-y-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                  <span className="text-xs font-semibold text-white">
+                  <span className="text-xs font-semibold text-[var(--text-primary)]">
                     {item.name}
                   </span>
                   {item.sugars > 0 && (
@@ -502,8 +529,8 @@ export function EditMealModal({
                     onClick={() => handleToggleItemExact(item.clientId)}
                     className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                       item.is_exact
-                        ? 'bg-[#10b981]/15 text-[#10b981]'
-                        : 'bg-[#9333ea]/25 text-purple-300'
+                        ? 'bg-[#10b981]/15 text-emerald-700 dark:text-[#10b981]'
+                        : 'bg-purple-500/15 dark:bg-[#9333ea]/25 text-purple-700 dark:text-purple-300'
                     }`}
                   >
                     {item.is_exact ? 'Sûr' : 'Approx.'}
@@ -513,7 +540,7 @@ export function EditMealModal({
                     onClick={() => setEditingItem(item)}
                     aria-label={`Éditer macros de ${item.name}`}
                     title="Éditer macros"
-                    className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 hover:text-[#10b981]"
+                    className="rounded-lg p-1 text-[var(--text-secondary)] hover:bg-zinc-200 dark:hover:bg-zinc-200 dark:bg-zinc-800 hover:text-emerald-700 dark:text-[#10b981]"
                   >
                     <Pencil className="h-3.5 w-3.5" />
                   </button>
@@ -521,7 +548,7 @@ export function EditMealModal({
                     type="button"
                     onClick={() => handleRemoveItem(item.clientId)}
                     aria-label="Supprimer l'aliment"
-                    className="rounded-lg p-1 text-zinc-500 hover:bg-red-500/15 hover:text-red-400"
+                    className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-red-500/15 hover:text-red-600 dark:text-red-400"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -538,14 +565,14 @@ export function EditMealModal({
                       handleQtyChange(item.clientId, e.target.value)
                     }
                     onBlur={() => handleQtyBlur(item.clientId)}
-                    className="w-20 rounded-xl border border-[#27272a] bg-[#121216] px-2.5 py-1 text-right text-[16px] font-semibold tabular-nums text-white outline-none focus:border-[#10b981]"
+                    className="w-20 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1 text-right text-[16px] font-semibold tabular-nums text-[var(--text-primary)] outline-none focus:border-[#10b981]"
                   />
                   <select
                     value={item.unit}
                     onChange={(e) =>
                       handleUnitChange(item.clientId, e.target.value as ItemUnit)
                     }
-                    className="rounded-xl border border-[#27272a] bg-[#121216] px-2 py-1 text-[16px] text-white outline-none"
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1 text-[16px] text-[var(--text-primary)] outline-none"
                   >
                     {ITEM_UNITS.map((u) => (
                       <option key={u} value={u}>
@@ -561,12 +588,12 @@ export function EditMealModal({
         </section>
 
         {/* Ajouter un aliment supplémentaire (accent cyan) */}
-        <section className="space-y-3 rounded-3xl border border-[#22d3ee]/40 bg-[#082f49]/20 p-4">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-[#22d3ee]">
+        <section className="space-y-3 rounded-3xl border border-[#22d3ee]/40 bg-sky-50 dark:bg-[#082f49]/20 p-4">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-cyan-700 dark:text-[#22d3ee]">
             Ajouter un aliment supplémentaire au repas
           </p>
 
-          <div className="grid grid-cols-3 rounded-xl border border-[#27272a] bg-zinc-950 p-1">
+          <div className="grid grid-cols-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1">
             {(
               [
                 { id: 'catalog', label: 'Catalogue' },
@@ -581,7 +608,7 @@ export function EditMealModal({
                 className={`rounded-lg py-1.5 text-[11px] font-semibold transition ${
                   addMode === m.id
                     ? 'bg-[#22d3ee] text-black'
-                    : 'text-zinc-400'
+                    : 'text-[var(--text-secondary)]'
                 }`}
               >
                 {m.label}
@@ -591,13 +618,13 @@ export function EditMealModal({
 
           {addMode !== 'free' && (
             <div className="relative">
-              <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+              <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Rechercher..."
-                className="w-full rounded-xl border border-[#27272a] bg-zinc-950 py-2 pl-8 pr-3 text-xs text-white placeholder-zinc-500 outline-none focus:border-[#22d3ee]"
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-2 pl-8 pr-3 text-xs text-[var(--text-primary)] placeholder-zinc-400 dark:placeholder-zinc-500 outline-none focus:border-[#22d3ee]"
               />
             </div>
           )}
@@ -612,8 +639,8 @@ export function EditMealModal({
                     onClick={() => setFilterCat(cat)}
                     className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-medium ${
                       filterCat === cat
-                        ? 'border-[#22d3ee] bg-[#22d3ee]/20 text-[#22d3ee]'
-                        : 'border-[#27272a] bg-zinc-950 text-zinc-400'
+                        ? 'border-[#22d3ee] bg-[#22d3ee]/20 text-cyan-700 dark:text-[#22d3ee]'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
                     }`}
                   >
                     {cat}
@@ -636,14 +663,14 @@ export function EditMealModal({
                       }}
                       className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left text-xs ${
                         selected
-                          ? 'border-[#22d3ee] bg-[#22d3ee]/15 text-white'
-                          : 'border-[#27272a] bg-zinc-950/70 text-zinc-200'
+                          ? 'border-[#22d3ee] bg-[#22d3ee]/15 text-[var(--text-primary)]'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-zinc-800 dark:text-zinc-200'
                       }`}
                     >
                       <span className="truncate font-medium">
                         {r.name} (Recette)
                       </span>
-                      <span className="shrink-0 text-[10px] text-zinc-400">
+                      <span className="shrink-0 text-[10px] text-[var(--text-secondary)]">
                         {formatNumber(stats.perServingMacros.calories, 0)} kcal
                       </span>
                     </button>
@@ -670,26 +697,26 @@ export function EditMealModal({
                       }}
                       className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs ${
                         selected
-                          ? 'border-[#22d3ee] bg-[#22d3ee]/15 text-white'
-                          : 'border-[#27272a] bg-zinc-950/70 text-zinc-200'
+                          ? 'border-[#22d3ee] bg-[#22d3ee]/15 text-[var(--text-primary)]'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-zinc-800 dark:text-zinc-200'
                       }`}
                     >
                       <div className="flex min-w-0 items-center gap-1.5">
                         <span className="truncate font-medium">{f.name}</span>
                         {defaultBadge && (
-                          <span className="shrink-0 text-[10px] font-medium tabular-nums text-zinc-400">
+                          <span className="shrink-0 text-[10px] font-medium tabular-nums text-[var(--text-secondary)]">
                             {defaultBadge}
                           </span>
                         )}
                       </div>
-                      <span className="shrink-0 text-[10px] text-zinc-400">
+                      <span className="shrink-0 text-[10px] text-[var(--text-secondary)]">
                         {formatNumber(f.calories, 0)} kcal
                       </span>
                     </button>
                   );
                 })}
                 {filteredFoods.length === 0 && filteredRecipes.length === 0 && (
-                  <p className="py-3 text-center text-[11px] text-zinc-500">
+                  <p className="py-3 text-center text-[11px] text-[var(--text-muted)]">
                     Aucun aliment ou recette dans le catalogue.
                   </p>
                 )}
@@ -704,7 +731,7 @@ export function EditMealModal({
                 value={freeName}
                 onChange={(e) => setFreeName(e.target.value)}
                 placeholder="Nom de l'aliment"
-                className="w-full rounded-xl border border-[#27272a] bg-zinc-950 px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-[#22d3ee]"
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder-zinc-400 dark:placeholder-zinc-500 outline-none focus:border-[#22d3ee]"
               />
               <MacroInputsGrid
                 values={freeMacros}
@@ -727,16 +754,16 @@ export function EditMealModal({
 
           {addMode === 'history' && (
             <div className="max-h-44 space-y-1.5 overflow-y-auto">
-              {pastItems.map((row) => (
+              {filteredPastItems.map((row) => (
                 <div
                   key={row.id}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-[#27272a] bg-zinc-950/70 px-3 py-2"
+                  className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2"
                 >
                   <div className="min-w-0">
-                    <div className="truncate text-xs font-medium text-white">
+                    <div className="truncate text-xs font-medium text-[var(--text-primary)]">
                       {row.name}
                     </div>
-                    <div className="text-[10px] text-zinc-500">
+                    <div className="text-[10px] text-[var(--text-muted)]">
                       {formatNumber(row.quantity, 1)} {row.unit} ·{' '}
                       {formatFrenchShortDate(row.local_date)}
                     </div>
@@ -745,7 +772,7 @@ export function EditMealModal({
                     <button
                       type="button"
                       onClick={() => handleAddHistoryItem(row)}
-                      className="rounded-lg bg-[#22d3ee]/20 px-2.5 py-1 text-[11px] font-semibold text-[#22d3ee]"
+                      className="rounded-lg bg-[#22d3ee]/20 px-2.5 py-1 text-[11px] font-semibold text-cyan-700 dark:text-[#22d3ee]"
                     >
                       + Ajouter
                     </button>
@@ -776,15 +803,15 @@ export function EditMealModal({
                           'success',
                         );
                       }}
-                      className="rounded-lg border border-[#27272a] bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-[#38bdf8]"
+                      className="rounded-lg border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-sky-700 dark:text-[#38bdf8]"
                     >
                       Copier en libre
                     </button>
                   </div>
                 </div>
               ))}
-              {pastItems.length === 0 && (
-                <p className="py-3 text-center text-[11px] text-zinc-500">
+              {filteredPastItems.length === 0 && (
+                <p className="py-3 text-center text-[11px] text-[var(--text-muted)]">
                   Aucune entrée passée.
                 </p>
               )}
@@ -799,12 +826,12 @@ export function EditMealModal({
                   inputMode="decimal"
                   value={extraQty}
                   onChange={(e) => setExtraQty(e.target.value)}
-                  className="w-20 rounded-xl border border-[#27272a] bg-zinc-950 px-2.5 py-1.5 text-right text-xs font-semibold tabular-nums text-white outline-none"
+                  className="w-20 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-right text-xs font-semibold tabular-nums text-[var(--text-primary)] outline-none"
                 />
                 <select
                   value={extraUnit}
                   onChange={(e) => setExtraUnit(e.target.value as ItemUnit)}
-                  className="rounded-xl border border-[#27272a] bg-zinc-950 px-2 py-1.5 text-xs text-white outline-none"
+                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5 text-xs text-[var(--text-primary)] outline-none"
                 >
                   {ITEM_UNITS.map((u) => (
                     <option key={u} value={u}>
@@ -817,8 +844,8 @@ export function EditMealModal({
                   onClick={() => setExtraApprox((v) => !v)}
                   className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold ${
                     extraApprox
-                      ? 'border-[#9333ea] bg-[#9333ea]/25 text-purple-300'
-                      : 'border-[#27272a] bg-zinc-950 text-zinc-400'
+                      ? 'border-[#9333ea] bg-purple-500/15 dark:bg-[#9333ea]/25 text-purple-700 dark:text-purple-300'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
                   }`}
                 >
                   {extraApprox ? (
@@ -848,7 +875,7 @@ export function EditMealModal({
         <button
           type="button"
           onClick={() => setConfirmDeleteOpen(true)}
-          className="flex w-full items-center justify-center gap-2 rounded-2xl border border-red-500/40 bg-red-500/10 py-3 text-xs font-bold text-red-400 transition hover:bg-red-500/20"
+          className="flex w-full items-center justify-center gap-2 rounded-2xl border border-red-500/40 bg-red-500/10 py-3 text-xs font-bold text-red-600 dark:text-red-400 transition hover:bg-red-500/20"
         >
           <Trash2 className="h-4 w-4" />
           Supprimer tout ce repas de l&apos;historique

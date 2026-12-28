@@ -11,9 +11,16 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        bg: '#09090b',
-        card: '#121216',
-        border: '#27272a',
+        bg: 'var(--bg-app)',
+        app: 'var(--bg-app)',
+        card: 'var(--bg-card)',
+        surface: 'var(--bg-surface)',
+        border: 'var(--border-subtle)',
+        subtle: 'var(--border-subtle)',
+        strong: 'var(--border-strong)',
+        primary: 'var(--text-primary)',
+        secondary: 'var(--text-secondary)',
+        muted: 'var(--text-muted)',
         emeraldAccent: '#10b981',
         questAccent: '#f97316',
         protein: '#3b82f6',

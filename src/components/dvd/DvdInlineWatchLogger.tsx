@@ -103,15 +103,15 @@ export function DvdInlineWatchLogger({
   return (
     <form
       onSubmit={(e) => void handleSubmit(e)}
-      className="w-full min-w-0 space-y-3.5 rounded-2xl border border-[#27272a] bg-[#121216] p-3.5 sm:p-4"
+      className="w-full min-w-0 space-y-3.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5 sm:p-4"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#27272a] pb-2.5">
-        <p className="text-xs font-bold text-white">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
+        <p className="text-xs font-bold text-[var(--text-primary)]">
           {mode === 'today'
             ? "Enregistrer le visionnage d'aujourd'hui"
             : 'Ajouter un ancien visionnage'}
           {subtitle ? (
-            <span className="ml-1.5 font-medium text-amber-300">
+            <span className="ml-1.5 font-medium text-amber-700 dark:text-amber-300">
               · {subtitle}
             </span>
           ) : null}
@@ -120,7 +120,7 @@ export function DvdInlineWatchLogger({
 
       {/* Sélection des membres (Vu avec) */}
       <div className="space-y-2">
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
           Vu avec
         </p>
         <div className="flex flex-wrap gap-1.5">
@@ -134,8 +134,8 @@ export function DvdInlineWatchLogger({
                 aria-pressed={checked}
                 className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
                   checked
-                    ? 'border-[#f59e0b]/70 bg-[#f59e0b]/20 text-white'
-                    : 'border-[#27272a] bg-zinc-950 text-zinc-400 hover:text-zinc-200'
+                    ? 'border-[#f59e0b]/70 bg-[#f59e0b]/20 text-[var(--text-primary)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 <span
@@ -143,13 +143,13 @@ export function DvdInlineWatchLogger({
                   style={{ backgroundColor: m.color }}
                 />
                 {m.name}
-                {checked && <Check className="h-3 w-3 text-[#f59e0b]" />}
+                {checked && <Check className="h-3 w-3 text-amber-700 dark:text-[#f59e0b]" />}
               </button>
             );
           })}
         </div>
         {otherMembersSelected && activeMember && (
-          <p className="text-[10px] leading-snug text-zinc-500">
+          <p className="text-[10px] leading-snug text-[var(--text-muted)]">
             {activeMemberSelected
               ? `Ta note et ton commentaire s'appliquent uniquement à ${activeMember.name}. `
               : ''}
@@ -163,11 +163,11 @@ export function DvdInlineWatchLogger({
       {mode === 'past' && (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+            <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
               <Calendar className="h-3.5 w-3.5" />
               Date du visionnage
             </label>
-            <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-zinc-300">
+            <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-zinc-700 dark:text-zinc-300">
               <input
                 type="checkbox"
                 checked={unknownDate}
@@ -182,7 +182,7 @@ export function DvdInlineWatchLogger({
               type="date"
               value={watchedDate}
               onChange={(e) => setWatchedDate(e.target.value)}
-              className="w-full rounded-2xl border border-[#27272a] bg-zinc-950 px-3 py-2 text-[16px] text-white focus:border-[#f59e0b] focus:outline-none"
+              className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-[16px] text-[var(--text-primary)] focus:border-[#f59e0b] focus:outline-none"
             />
           )}
         </div>
@@ -192,14 +192,14 @@ export function DvdInlineWatchLogger({
       {activeMemberSelected ? (
         <>
           <div className="space-y-1.5">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
               Note {activeMember ? `(${activeMember.name})` : ''}
             </p>
             <DvdStarRating value={rating} onChange={setRating} size="md" />
           </div>
 
           <div className="space-y-1.5">
-            <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+            <label className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
               Commentaire (optionnel)
             </label>
             <textarea
@@ -207,12 +207,12 @@ export function DvdInlineWatchLogger({
               value={comment}
               onChange={(e) => setComment(e.target.value)}
               placeholder="Un mot sur ce visionnage…"
-              className="w-full rounded-2xl border border-[#27272a] bg-zinc-950 px-3 py-2 text-[16px] text-white placeholder:text-zinc-500 focus:border-[#f59e0b] focus:outline-none"
+              className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#f59e0b] focus:outline-none"
             />
           </div>
         </>
       ) : (
-        <p className="rounded-xl border border-[#27272a] bg-zinc-950/60 px-3 py-2 text-[11px] text-zinc-400">
+        <p className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-[11px] text-[var(--text-secondary)]">
           {activeMember?.name} n&apos;est pas sélectionné(e) : les membres cochés
           seront enregistrés sans note ni commentaire et pourront noter plus
           tard.
@@ -222,7 +222,7 @@ export function DvdInlineWatchLogger({
       {/* Retrait du pool de tirage */}
       {isInRandomPool && (
         <label className="flex cursor-pointer items-center justify-between gap-2 rounded-2xl border border-[#f59e0b]/35 bg-[#f59e0b]/10 px-3 py-2.5">
-          <span className="text-xs font-medium text-amber-200">
+          <span className="text-xs font-medium text-amber-800 dark:text-amber-200">
             Retirer du tirage au sort
           </span>
           <input
@@ -239,7 +239,7 @@ export function DvdInlineWatchLogger({
         <button
           type="button"
           onClick={onCancel}
-          className="flex-1 rounded-2xl border border-[#27272a] bg-zinc-900 py-2.5 text-xs font-semibold text-zinc-200 hover:border-zinc-600"
+          className="flex-1 rounded-2xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 py-2.5 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:border-[var(--border-strong)]"
         >
           Annuler
         </button>

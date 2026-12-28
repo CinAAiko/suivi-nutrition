@@ -17,6 +17,7 @@ export interface MacroTargetMeta {
   label: string;
   unit: string;
   color: string;
+  textClass: string;
   decimals: number;
   autoDescription: string;
 }
@@ -27,6 +28,7 @@ export const MACRO_TARGET_META: Record<MacroKey, MacroTargetMeta> = {
     label: 'Calories',
     unit: 'kcal',
     color: '#ef4444',
+    textClass: 'text-red-600 dark:text-[#ef4444]',
     decimals: 0,
     autoDescription: 'Formule du profil (Mifflin-St Jeor)',
   },
@@ -35,6 +37,7 @@ export const MACRO_TARGET_META: Record<MacroKey, MacroTargetMeta> = {
     label: 'Protéines',
     unit: 'g',
     color: '#38bdf8',
+    textClass: 'text-sky-700 dark:text-[#38bdf8]',
     decimals: 1,
     autoDescription: '0,8 g/kg · OMS',
   },
@@ -43,6 +46,7 @@ export const MACRO_TARGET_META: Record<MacroKey, MacroTargetMeta> = {
     label: 'Glucides',
     unit: 'g',
     color: '#22d3ee',
+    textClass: 'text-cyan-700 dark:text-cyan-400',
     decimals: 1,
     autoDescription: '40–55 % des kcal',
   },
@@ -51,6 +55,7 @@ export const MACRO_TARGET_META: Record<MacroKey, MacroTargetMeta> = {
     label: 'dont Sucres',
     unit: 'g',
     color: '#f43f5e',
+    textClass: 'text-rose-600 dark:text-[#f43f5e]',
     decimals: 1,
     autoDescription: '< 10 % des kcal · OMS (sucres ajoutés est.)',
   },
@@ -59,6 +64,7 @@ export const MACRO_TARGET_META: Record<MacroKey, MacroTargetMeta> = {
     label: 'Lipides',
     unit: 'g',
     color: '#eab308',
+    textClass: 'text-yellow-700 dark:text-yellow-400',
     decimals: 1,
     autoDescription: '20–35 % des kcal',
   },
@@ -67,6 +73,7 @@ export const MACRO_TARGET_META: Record<MacroKey, MacroTargetMeta> = {
     label: 'dont Saturés',
     unit: 'g',
     color: '#f97316',
+    textClass: 'text-orange-600 dark:text-[#f97316]',
     decimals: 1,
     autoDescription: '< 10 % des kcal · OMS',
   },
@@ -75,6 +82,7 @@ export const MACRO_TARGET_META: Record<MacroKey, MacroTargetMeta> = {
     label: 'Fibres',
     unit: 'g',
     color: '#22c55e',
+    textClass: 'text-green-700 dark:text-[#22c55e]',
     decimals: 1,
     autoDescription: '25 g min · OMS / EFSA',
   },
@@ -83,6 +91,7 @@ export const MACRO_TARGET_META: Record<MacroKey, MacroTargetMeta> = {
     label: 'Sel',
     unit: 'g',
     color: '#a855f7',
+    textClass: 'text-purple-700 dark:text-[#a855f7]',
     decimals: 2,
     autoDescription: '5 g max · OMS',
   },
