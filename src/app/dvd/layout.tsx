@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { DvdServiceWorkerRegister } from '@/components/dvd/DvdServiceWorkerRegister';
 
 export const metadata: Metadata = {
   title: 'DVDthèque Famille',
@@ -22,5 +23,10 @@ export default function DvdLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  return <>{children}</>;
+  return (
+    <>
+      <DvdServiceWorkerRegister />
+      {children}
+    </>
+  );
 }

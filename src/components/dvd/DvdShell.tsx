@@ -2,7 +2,7 @@
 
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Gift, Menu, RefreshCw, User } from 'lucide-react';
+import { AlertTriangle, Gift, Loader2, Menu, RefreshCw, User } from 'lucide-react';
 import { ToastBanner, type ToastState } from '@/components/ToastBanner';
 import {
   addDvdItemToPermList,
@@ -11,6 +11,7 @@ import {
   addWishlistItem,
   clearAllRandomPool,
   clearMemberRandomPool,
+  createDvdBoxsetWithMovies,
   createDvdItem,
   createDvdItemsBatch,
   createDvdLocation,
@@ -23,9 +24,10 @@ import {
   deleteTempList,
   deleteWishlistItem,
   dismissDvdWatchReviewPrompt,
-  getDvdSnapshot,
+  dvdStorageMode,
   importDvdData,
   logDvdWatches,
+  mergeDvdSeriesSeasons,
   quickLogDvdWatch,
   removeDvdItemFromPermList,
   removeDvdItemFromTempList,
@@ -34,6 +36,7 @@ import {
   reorderDvdRooms,
   toggleRandomPoolItem,
   toggleWishlistPurchased,
+  updateDvdItem,
   updateDvdLocation,
   updateDvdMember,
   updateDvdRoom,
@@ -45,6 +48,7 @@ import {
 } from '@/lib/dvd/dataStore';
 import { getTodayLocalDate } from '@/lib/dates';
 import {
+  buildFamilyPoolSummary,
   createCollectionFiltersFromSearchParams,
   createDefaultCollectionFilters,
   extractCatalogSuggestions,
@@ -57,22 +61,19 @@ import {
 import {
   DVD_STORAGE_KEYS,
   type DvdBackupPayload,
+  type DvdBoxsetInput,
   type DvdCollectionFilters,
   type DvdItemInput,
   type DvdItemWithDetails,
-  type DvdLocation,
   type DvdLogWatchPayload,
   type DvdMember,
-  type DvdPermListWithDetails,
-  type DvdRandomPoolEntry,
-  type DvdRoom,
+  type DvdSeasonInput,
   type DvdSection,
   type DvdTab,
-  type DvdTempListWithDetails,
   type DvdWishlistInput,
   type DvdWishlistItem,
 } from '@/lib/dvd/types';
-import { supabaseConfigError } from '@/lib/supabase';
+import { useDvdSync } from '@/lib/dvd/useDvdSync';
 import { DvdAddModal } from './DvdAddModal';
 import { DvdBottomNav } from './DvdBottomNav';
 import { DvdCollectionTab } from './DvdCollectionTab';
@@ -82,11 +83,17 @@ import {
   type DvdLogWatchTarget,
 } from './DvdLogWatchModal';
 import { DvdMenuDrawer } from './DvdMenuDrawer';
+import {
+  DVD_OFFLINE_WRITE_MESSAGE,
+  DvdOfflineBadge,
+  DvdOfflineNoCacheScreen,
+} from './DvdOfflineUi';
 import { DvdRandomTab } from './DvdRandomTab';
 import { DvdReviewPromptBanner } from './DvdReviewPromptBanner';
 import { DvdSettingsTab } from './DvdSettingsTab';
 import { DvdShelvesTab } from './DvdShelvesTab';
 import { DvdSidebar } from './DvdSidebar';
+import { DvdCollectionPageSkeleton } from './DvdSkeletons';
 import { DvdWishlistPinGate } from './DvdWishlistPinGate';
 import { DvdWishlistView } from './DvdWishlistView';
 
@@ -133,25 +140,76 @@ export function DvdShell() {
     [router, sectionParam],
   );
 
-  const [loading, setLoading] = useState(true);
-  const [initError, setInitError] = useState<string | null>(null);
-  const [poolTableMissing, setPoolTableMissing] = useState(false);
-  const [roomsTableMissing, setRoomsTableMissing] = useState(false);
-  const [listsTablesMissing, setListsTablesMissing] = useState(false);
-  const [wishlistTableMissing, setWishlistTableMissing] = useState(false);
-  const [dismissedPoolWarning, setDismissedPoolWarning] = useState(false);
+  const {
+    snapshot,
+    loading,
+    initError,
+    isOffline,
+    browserOnline,
+    isSyncing,
+    lastSyncedAt,
+    wishlistLoaded,
+    runInit,
+    revalidate,
+    refreshAfterMutation,
+    refreshWishlist,
+    forceSync,
+  } = useDvdSync();
 
-  const [members, setMembers] = useState<DvdMember[]>([]);
-  const [rooms, setRooms] = useState<DvdRoom[]>([]);
-  const [locations, setLocations] = useState<DvdLocation[]>([]);
-  const [items, setItems] = useState<DvdItemWithDetails[]>([]);
-  const [randomPool, setRandomPool] = useState<DvdRandomPoolEntry[]>([]);
-  const [tempLists, setTempLists] = useState<DvdTempListWithDetails[]>([]);
-  const [permLists, setPermLists] = useState<DvdPermListWithDetails[]>([]);
-  const [wishlist, setWishlist] = useState<DvdWishlistItem[]>([]);
-  const [activeMemberId, setActiveMemberId] = useState<string>('');
+  const [dismissedPoolWarning, setDismissedPoolWarning] = useState(false);
+  const [activeMemberId, setActiveMemberId] = useState<string>(() => {
+    if (!snapshot || snapshot.members.length === 0) return '';
+    const storedMemberId =
+      typeof window !== 'undefined' &&
+      typeof window.localStorage?.getItem === 'function'
+        ? window.localStorage.getItem(DVD_STORAGE_KEYS.activeMemberId)
+        : null;
+    const match = snapshot.members.find((m) => m.id === storedMemberId);
+    return match?.id ?? snapshot.members[0]?.id ?? '';
+  });
   const [convertingWishlistItem, setConvertingWishlistItem] =
     useState<DvdWishlistItem | null>(null);
+
+  const members = useMemo(() => snapshot?.members ?? [], [snapshot]);
+  const rooms = useMemo(() => snapshot?.rooms ?? [], [snapshot]);
+  const locations = useMemo(() => snapshot?.locations ?? [], [snapshot]);
+  const items = useMemo(() => snapshot?.items ?? [], [snapshot]);
+  const randomPool = useMemo(() => snapshot?.randomPool ?? [], [snapshot]);
+  const tempLists = useMemo(() => snapshot?.tempLists ?? [], [snapshot]);
+  const permLists = useMemo(() => snapshot?.permLists ?? [], [snapshot]);
+  const wishlist = useMemo(() => snapshot?.wishlist ?? [], [snapshot]);
+
+  const poolTableMissing = Boolean(snapshot?.poolTableMissing);
+  const roomsTableMissing = Boolean(snapshot?.roomsTableMissing);
+  const boxsetsTableMissing = Boolean(snapshot?.boxsetsTableMissing);
+  const listsTablesMissing = Boolean(snapshot?.listsTablesMissing);
+  const wishlistTableMissing = Boolean(snapshot?.wishlistTableMissing);
+
+  useEffect(() => {
+    if (!snapshot || snapshot.members.length === 0) return;
+    setActiveMemberId((prev) => {
+      if (prev && snapshot.members.some((m) => m.id === prev)) return prev;
+      const storedMemberId =
+        typeof window !== 'undefined' &&
+        typeof window.localStorage?.getItem === 'function'
+          ? window.localStorage.getItem(DVD_STORAGE_KEYS.activeMemberId)
+          : null;
+      const match = snapshot.members.find((m) => m.id === storedMemberId);
+      return match?.id ?? snapshot.members[0]?.id ?? '';
+    });
+  }, [snapshot]);
+
+  // Charger la Wishlist fraîchement depuis Supabase uniquement en ligne (jamais cachée)
+  useEffect(() => {
+    if (
+      activeSection === 'wishlist' &&
+      dvdStorageMode === 'supabase' &&
+      !isOffline &&
+      snapshot
+    ) {
+      void refreshWishlist();
+    }
+  }, [activeSection, isOffline, snapshot, refreshWishlist]);
 
   const [filters, setFilters] = useState<DvdCollectionFilters>(() =>
     createCollectionFiltersFromSearchParams({
@@ -200,67 +258,8 @@ export function DvdShell() {
   );
 
   const refreshSnapshot = useCallback(async () => {
-    const snapshot = await getDvdSnapshot();
-    setMembers(snapshot.members);
-    setRooms(snapshot.rooms);
-    setLocations(snapshot.locations);
-    setItems(snapshot.items);
-    setRandomPool(snapshot.randomPool);
-    setTempLists(snapshot.tempLists);
-    setPermLists(snapshot.permLists);
-    setWishlist(snapshot.wishlist);
-    setPoolTableMissing(Boolean(snapshot.poolTableMissing));
-    setRoomsTableMissing(Boolean(snapshot.roomsTableMissing));
-    setListsTablesMissing(Boolean(snapshot.listsTablesMissing));
-    setWishlistTableMissing(Boolean(snapshot.wishlistTableMissing));
-    setActiveMemberId((prev) => {
-      if (prev && snapshot.members.some((m) => m.id === prev)) return prev;
-      return snapshot.members[0]?.id ?? '';
-    });
-  }, []);
-
-  const runInit = useCallback(async () => {
-    setLoading(true);
-    setInitError(null);
-    if (supabaseConfigError) {
-      setInitError(supabaseConfigError);
-      setLoading(false);
-      return;
-    }
-    try {
-      const snapshot = await getDvdSnapshot();
-      setMembers(snapshot.members);
-      setRooms(snapshot.rooms);
-      setLocations(snapshot.locations);
-      setItems(snapshot.items);
-      setRandomPool(snapshot.randomPool);
-      setTempLists(snapshot.tempLists);
-      setPermLists(snapshot.permLists);
-      setWishlist(snapshot.wishlist);
-      setPoolTableMissing(Boolean(snapshot.poolTableMissing));
-      setRoomsTableMissing(Boolean(snapshot.roomsTableMissing));
-      setListsTablesMissing(Boolean(snapshot.listsTablesMissing));
-      setWishlistTableMissing(Boolean(snapshot.wishlistTableMissing));
-
-      const storedMemberId =
-        typeof window !== 'undefined' &&
-        typeof window.localStorage?.getItem === 'function'
-          ? window.localStorage.getItem(DVD_STORAGE_KEYS.activeMemberId)
-          : null;
-      const match = snapshot.members.find((m) => m.id === storedMemberId);
-      setActiveMemberId(match?.id ?? snapshot.members[0]?.id ?? '');
-    } catch (err) {
-      const readable = formatReadableDvdError(err);
-      console.warn('[DVDthèque] Init error:', readable);
-      setInitError(readable);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void runInit();
-  }, [runInit]);
+    await refreshAfterMutation();
+  }, [refreshAfterMutation]);
 
   const handleSelectMemberFromSettings = useCallback(
     (id: string) => {
@@ -312,7 +311,10 @@ export function DvdShell() {
     return map;
   }, [randomPool]);
 
-  const poolUniqueItemCount = poolCountByItemId.size;
+  const poolUniqueItemCount = useMemo(
+    () => buildFamilyPoolSummary(randomPool, items, members).entries.length,
+    [randomPool, items, members],
+  );
 
   // Handlers
   const handleResetFilters = useCallback(() => {
@@ -350,6 +352,44 @@ export function DvdShell() {
     [convertingWishlistItem, refreshSnapshot, notify],
   );
 
+  const handleConvertStreamingItem = useCallback(
+    async (existingId: string, input: DvdItemInput) => {
+      try {
+        await updateDvdItem(existingId, input);
+        if (convertingWishlistItem) {
+          await deleteWishlistItem(convertingWishlistItem.id);
+          setConvertingWishlistItem(null);
+        }
+        await refreshSnapshot();
+        notify(`« ${input.title_fr} » converti en physique.`);
+      } catch (err) {
+        notify(formatReadableDvdError(err), 'error');
+        throw err;
+      }
+    },
+    [convertingWishlistItem, refreshSnapshot, notify],
+  );
+
+  const handleMergeSeriesSeasons = useCallback(
+    async (existingSeriesId: string, seasons: DvdSeasonInput[]) => {
+      try {
+        const updated = await mergeDvdSeriesSeasons(existingSeriesId, seasons);
+        if (convertingWishlistItem) {
+          await deleteWishlistItem(convertingWishlistItem.id);
+          setConvertingWishlistItem(null);
+        }
+        await refreshSnapshot();
+        notify(
+          `${seasons.length} saison${seasons.length > 1 ? 's' : ''} fusionnée${seasons.length > 1 ? 's' : ''} sur « ${updated.title_fr} ».`,
+        );
+      } catch (err) {
+        notify(formatReadableDvdError(err), 'error');
+        throw err;
+      }
+    },
+    [convertingWishlistItem, refreshSnapshot, notify],
+  );
+
   const handleCreateBatch = useCallback(
     async (inputs: DvdItemInput[]) => {
       try {
@@ -359,6 +399,22 @@ export function DvdShell() {
           `${inputs.length} œuvre${inputs.length > 1 ? 's' : ''} importée${
             inputs.length > 1 ? 's' : ''
           }.`,
+        );
+      } catch (err) {
+        notify(formatReadableDvdError(err), 'error');
+        throw err;
+      }
+    },
+    [refreshSnapshot, notify],
+  );
+
+  const handleCreateBoxset = useCallback(
+    async (boxset: DvdBoxsetInput, movies: DvdItemInput[]) => {
+      try {
+        await createDvdBoxsetWithMovies(boxset, movies);
+        await refreshSnapshot();
+        notify(
+          `Coffret créé avec ${movies.length} film${movies.length > 1 ? 's' : ''}.`,
         );
       } catch (err) {
         notify(formatReadableDvdError(err), 'error');
@@ -407,41 +463,41 @@ export function DvdShell() {
     async (input: DvdWishlistInput) => {
       try {
         await addWishlistItem(input);
-        await refreshSnapshot();
+        await refreshWishlist();
         notify(`« ${input.title_fr} » ajouté à la wishlist.`);
       } catch (err) {
         notify(formatReadableDvdError(err), 'error');
         throw err;
       }
     },
-    [refreshSnapshot, notify],
+    [refreshWishlist, notify],
   );
 
   const handleUpdateWishlistItem = useCallback(
     async (id: string, patch: Partial<DvdWishlistInput>) => {
       try {
         await updateWishlistItem(id, patch);
-        await refreshSnapshot();
+        await refreshWishlist();
         notify('Article wishlist mis à jour.');
       } catch (err) {
         notify(formatReadableDvdError(err), 'error');
         throw err;
       }
     },
-    [refreshSnapshot, notify],
+    [refreshWishlist, notify],
   );
 
   const handleDeleteWishlistItem = useCallback(
     async (id: string) => {
       try {
         await deleteWishlistItem(id);
-        await refreshSnapshot();
+        await refreshWishlist();
         notify('Article retiré de la wishlist.');
       } catch (err) {
         notify(formatReadableDvdError(err), 'error');
       }
     },
-    [refreshSnapshot, notify],
+    [refreshWishlist, notify],
   );
 
   const handleToggleWishlistPurchased = useCallback(
@@ -449,7 +505,7 @@ export function DvdShell() {
       if (!activeMember) return;
       try {
         await toggleWishlistPurchased(id, activeMember.id, purchased);
-        await refreshSnapshot();
+        await refreshWishlist();
         notify(
           purchased ? 'Marqué acheté · Chut !' : 'Statut acheté retiré.',
         );
@@ -457,7 +513,7 @@ export function DvdShell() {
         notify(formatReadableDvdError(err), 'error');
       }
     },
-    [activeMember, refreshSnapshot, notify],
+    [activeMember, refreshWishlist, notify],
   );
 
   const handleConvertWishlistToCollection = useCallback(
@@ -889,6 +945,10 @@ export function DvdShell() {
         isRewatch?: boolean;
       },
     ) => {
+      if (isOffline) {
+        notify(DVD_OFFLINE_WRITE_MESSAGE, 'error');
+        return;
+      }
       setLogWatchTarget({
         itemId: item.id,
         title: item.title_fr,
@@ -899,8 +959,17 @@ export function DvdShell() {
         isInRandomPool: (poolCountByItemId.get(item.id) ?? 0) > 0,
       });
     },
-    [poolCountByItemId],
+    [isOffline, notify, poolCountByItemId],
   );
+
+  const handleOpenAdd = useCallback(() => {
+    if (isOffline) {
+      notify(DVD_OFFLINE_WRITE_MESSAGE, 'error');
+      return;
+    }
+    setConvertingWishlistItem(null);
+    setAddModalOpen(true);
+  }, [isOffline, notify]);
 
   if (initError) {
     return (
@@ -951,11 +1020,16 @@ export function DvdShell() {
     );
   }
 
-  if (loading) {
+  if (loading && !snapshot) {
+    return <DvdCollectionPageSkeleton />;
+  }
+
+  if (isOffline && !snapshot) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-app)] text-xs text-[var(--text-secondary)]">
-        Initialisation de la DVDthèque...
-      </div>
+      <DvdOfflineNoCacheScreen
+        isSyncing={isSyncing}
+        onRetry={() => void runInit()}
+      />
     );
   }
 
@@ -977,6 +1051,8 @@ export function DvdShell() {
         }}
         itemCount={items.length}
         wishlistCount={wishlist.length}
+        isOffline={isOffline}
+        wishlistLoaded={wishlistLoaded}
       />
 
       {activeSection === 'wishlist' ? (
@@ -998,6 +1074,14 @@ export function DvdShell() {
                     Wishlist famille
                   </h1>
                 </div>
+                {isOffline && (
+                  <DvdOfflineBadge
+                    compact
+                    lastSyncedAt={lastSyncedAt}
+                    isSyncing={isSyncing}
+                    onRetrySync={revalidate}
+                  />
+                )}
               </div>
 
               <button
@@ -1039,6 +1123,7 @@ export function DvdShell() {
 
             <DvdWishlistPinGate
               activeMember={activeMember}
+              isOffline={isOffline}
               onBackToLibrary={() => navigateSection('library')}
               onOpenSettings={() => {
                 navigateSection('library');
@@ -1051,6 +1136,7 @@ export function DvdShell() {
                 members={members}
                 activeMember={activeMember}
                 suggestions={suggestions}
+                isOffline={isOffline}
                 onAddWishlistItem={handleAddWishlistItem}
                 onUpdateWishlistItem={handleUpdateWishlistItem}
                 onDeleteWishlistItem={handleDeleteWishlistItem}
@@ -1071,10 +1157,11 @@ export function DvdShell() {
             itemCount={items.length}
             outCount={outItemCount}
             poolItemCount={poolUniqueItemCount}
-            onOpenAdd={() => {
-              setConvertingWishlistItem(null);
-              setAddModalOpen(true);
-            }}
+            isOffline={isOffline}
+            isSyncing={isSyncing}
+            lastSyncedAt={lastSyncedAt}
+            onRetrySync={revalidate}
+            onOpenAdd={handleOpenAdd}
             onOpenMenu={() => setMenuOpen(true)}
           />
 
@@ -1102,6 +1189,20 @@ export function DvdShell() {
                             ? 'Listes'
                             : 'Réglages'}
                   </h1>
+                  {isOffline && (
+                    <DvdOfflineBadge
+                      compact
+                      lastSyncedAt={lastSyncedAt}
+                      isSyncing={isSyncing}
+                      onRetrySync={revalidate}
+                    />
+                  )}
+                  {!isOffline && isSyncing && snapshot && (
+                    <Loader2
+                      aria-label="Synchronisation en cours"
+                      className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--text-muted)]"
+                    />
+                  )}
                 </div>
 
                 <button
@@ -1132,6 +1233,7 @@ export function DvdShell() {
                   items={items}
                   members={members}
                   activeMember={activeMember}
+                  isOffline={isOffline}
                   onSaveReview={handleSaveWatchReview}
                   onDismiss={handleDismissReviewPrompt}
                 />
@@ -1139,6 +1241,7 @@ export function DvdShell() {
 
               {(poolTableMissing ||
                 roomsTableMissing ||
+                boxsetsTableMissing ||
                 listsTablesMissing ||
                 wishlistTableMissing) &&
                 !dismissedPoolWarning && (
@@ -1147,6 +1250,13 @@ export function DvdShell() {
                       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-[#f59e0b]" />
                       <span>
                         Migration Supabase en attente :{' '}
+                        {boxsetsTableMissing && (
+                          <>
+                            <code className="text-[var(--text-primary)]">
+                              20261231_add_dvd_boxsets.sql
+                            </code>{' '}
+                          </>
+                        )}
                         {roomsTableMissing && (
                           <>
                             <code className="text-[var(--text-primary)]">
@@ -1201,12 +1311,10 @@ export function DvdShell() {
                   outItemCount={outItemCount}
                   activeMemberPoolItemIds={activeMemberPoolItemIds}
                   poolCountByItemId={poolCountByItemId}
+                  isOffline={isOffline}
                   onToggleRandomPool={(id) => void handleToggleRandomPool(id)}
                   onOpenDetail={handleOpenDetail}
-                  onOpenAdd={() => {
-                    setConvertingWishlistItem(null);
-                    setAddModalOpen(true);
-                  }}
+                  onOpenAdd={handleOpenAdd}
                 />
               )}
 
@@ -1228,6 +1336,7 @@ export function DvdShell() {
                   activeMember={activeMember}
                   randomPool={randomPool}
                   suggestions={suggestions}
+                  isOffline={isOffline}
                   onAddToPool={handleAddRandomPool}
                   onRemoveFromPool={handleRemoveRandomPool}
                   onClearMemberPool={handleClearMemberPool}
@@ -1246,6 +1355,7 @@ export function DvdShell() {
                   permLists={permLists}
                   activeMemberPoolItemIds={activeMemberPoolItemIds}
                   poolCountByItemId={poolCountByItemId}
+                  isOffline={isOffline}
                   onToggleRandomPool={(id) => void handleToggleRandomPool(id)}
                   onCreateTempList={handleCreateTempList}
                   onUpdateTempListSettings={handleUpdateTempListSettings}
@@ -1269,6 +1379,12 @@ export function DvdShell() {
                     onSelectActiveMember={handleSelectMemberFromSettings}
                     rooms={rooms}
                     locations={locations}
+                    isOffline={isOffline}
+                    browserOnline={browserOnline}
+                    isSyncing={isSyncing}
+                    lastSyncedAt={lastSyncedAt}
+                    onForceSync={forceSync}
+                    cachedSnapshot={snapshot}
                     onUpdateMember={handleUpdateMember}
                     onUpdateMemberWishlistPin={handleUpdateMemberWishlistPin}
                     onCreateRoom={handleCreateRoom}
@@ -1327,7 +1443,10 @@ export function DvdShell() {
           setConvertingWishlistItem(null);
         }}
         onCreateItem={handleCreateItem}
+        onConvertStreamingItem={handleConvertStreamingItem}
+        onMergeSeriesSeasons={handleMergeSeriesSeasons}
         onCreateBatch={handleCreateBatch}
+        onCreateBoxset={handleCreateBoxset}
         onNotify={notify}
       />
     </div>

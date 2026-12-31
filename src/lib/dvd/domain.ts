@@ -8,6 +8,7 @@ import {
   type DvdItemWithDetails,
   type DvdLocation,
   type DvdMember,
+  type DvdOwnershipType,
   type DvdPermListItem,
   type DvdPoolDrawMode,
   type DvdPresenceStatus,
@@ -15,6 +16,7 @@ import {
   type DvdRandomPoolEntry,
   type DvdRoom,
   type DvdSeason,
+  type DvdSeasonInput,
   type DvdSortOption,
   type DvdTempListItem,
   type DvdWatch,
@@ -98,6 +100,8 @@ export function compareDvdItemsBySort(
 
 export function normalizeSearchText(value: string): string {
   return value
+    .replace(/œ/gi, 'oe')
+    .replace(/æ/gi, 'ae')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
@@ -153,6 +157,7 @@ export function dvdItemToInput(item: DvdItemWithDetails): DvdItemInput {
     poster_url: item.poster_url,
     tmdb_id: item.tmdb_id,
     barcode: item.barcode,
+    boxset_id: item.boxset_id,
     location_id: item.location_id,
     shelf_level: item.shelf_level,
     shelf_order: item.shelf_order,
@@ -170,6 +175,7 @@ export function dvdItemToInput(item: DvdItemWithDetails): DvdItemInput {
             episode_count: s.episode_count,
             year: s.year,
             poster_url: s.poster_url,
+            ownership_type: s.ownership_type,
             location_id: s.location_id,
             shelf_level: s.shelf_level,
             presence_status: s.presence_status,
@@ -283,6 +289,87 @@ export interface EffectivePresence {
   isOverride: boolean;
 }
 
+export function getEffectiveSeasonOwnership(
+  item: Pick<DvdItem, 'ownership_type'>,
+  season: Pick<DvdSeason, 'ownership_type'>,
+): DvdOwnershipType {
+  return season.ownership_type ?? item.ownership_type;
+}
+
+export type SeriesMergeSeasonStatus =
+  | 'missing'
+  | 'existing_upgradeable'
+  | 'existing_locked';
+
+export interface SeriesMergeSeasonRow {
+  season_number: number;
+  episode_count: number;
+  year: number | null;
+  poster_url: string | null;
+  existingSeason: DvdSeason | null;
+  effectiveExistingOwnership: DvdOwnershipType | null;
+  status: SeriesMergeSeasonStatus;
+  canSelect: boolean;
+}
+
+/**
+ * Builds the sorted union of existing series seasons and form seasons for
+ * merging missing seasons or upgrading streaming seasons to physical.
+ */
+export function buildSeriesMergeSeasonRows(
+  existingSeries: DvdItemWithDetails,
+  formSeasons: readonly DvdSeasonInput[],
+  formOwnership: DvdOwnershipType,
+): SeriesMergeSeasonRow[] {
+  const existingByNum = new Map<number, DvdSeason>();
+  for (const s of existingSeries.seasons) {
+    existingByNum.set(s.season_number, s);
+  }
+  const formByNum = new Map<number, DvdSeasonInput>();
+  for (const s of formSeasons) {
+    const num = Math.max(1, Math.round(s.season_number || 1));
+    formByNum.set(num, { ...s, season_number: num });
+  }
+
+  const allNumbers = Array.from(
+    new Set([...existingByNum.keys(), ...formByNum.keys()]),
+  ).sort((a, b) => a - b);
+
+  return allNumbers.map((seasonNumber) => {
+    const existingSeason = existingByNum.get(seasonNumber) ?? null;
+    const formSeason = formByNum.get(seasonNumber) ?? null;
+    const effectiveExistingOwnership = existingSeason
+      ? getEffectiveSeasonOwnership(existingSeries, existingSeason)
+      : null;
+
+    let status: SeriesMergeSeasonStatus;
+    if (!existingSeason) {
+      status = 'missing';
+    } else if (
+      effectiveExistingOwnership === 'streaming_only' &&
+      formOwnership === 'physical'
+    ) {
+      status = 'existing_upgradeable';
+    } else {
+      status = 'existing_locked';
+    }
+
+    return {
+      season_number: seasonNumber,
+      episode_count: Math.max(
+        1,
+        Math.round(formSeason?.episode_count ?? existingSeason?.episode_count ?? 1),
+      ),
+      year: formSeason?.year ?? existingSeason?.year ?? null,
+      poster_url: formSeason?.poster_url ?? existingSeason?.poster_url ?? null,
+      existingSeason,
+      effectiveExistingOwnership,
+      status,
+      canSelect: status !== 'existing_locked',
+    };
+  });
+}
+
 export function getEffectiveSeasonLocation(
   item: Pick<DvdItem, 'location_id' | 'shelf_level'>,
   season: Pick<DvdSeason, 'location_id' | 'shelf_level'>,
@@ -350,12 +437,17 @@ export function formatLocationLabel(
 // =============================================================================
 
 export function isItemOrAnySeasonOut(item: DvdItemWithDetails): boolean {
-  if (item.ownership_type !== 'physical') return false;
-  if (item.presence_status === 'loaned' || item.presence_status === 'missing') {
+  if (
+    item.ownership_type === 'physical' &&
+    (item.presence_status === 'loaned' || item.presence_status === 'missing')
+  ) {
     return true;
   }
   if (item.media_type === 'series') {
     return item.seasons.some((season) => {
+      if (getEffectiveSeasonOwnership(item, season) !== 'physical') {
+        return false;
+      }
       const effective = getEffectiveSeasonPresence(item, season);
       return (
         effective.presence_status === 'loaned' ||
@@ -380,9 +472,10 @@ export interface DvdOutEntry {
 export function getOutEntries(items: DvdItemWithDetails[]): DvdOutEntry[] {
   const entries: DvdOutEntry[] = [];
   for (const item of items) {
-    if (item.ownership_type !== 'physical') continue;
-
-    if (item.presence_status === 'loaned' || item.presence_status === 'missing') {
+    if (
+      item.ownership_type === 'physical' &&
+      (item.presence_status === 'loaned' || item.presence_status === 'missing')
+    ) {
       entries.push({
         key: `item:${item.id}`,
         item,
@@ -397,6 +490,9 @@ export function getOutEntries(items: DvdItemWithDetails[]): DvdOutEntry[] {
 
     if (item.media_type === 'series') {
       for (const season of item.seasons) {
+        if (getEffectiveSeasonOwnership(item, season) !== 'physical') {
+          continue;
+        }
         if (
           season.presence_status === 'loaned' ||
           season.presence_status === 'missing'
@@ -605,17 +701,6 @@ export function getPendingReviewPrompts(
   return prompts.sort((a, b) => compareWatchChronoAsc(b.watch, a.watch));
 }
 
-export function hasMemberWatchedMovie(
-  item: DvdItemWithDetails,
-  memberId: string,
-): boolean {
-  if (!memberId) return false;
-  return item.watches.some(
-    (w) =>
-      w.member_id === memberId && w.season_id === null && w.episode_number === null,
-  );
-}
-
 export interface ProgressCounts {
   watched: number;
   total: number;
@@ -625,14 +710,20 @@ export function getSeasonMemberProgress(
   season: DvdSeason,
   watches: DvdWatch[],
   memberId: string,
+  seasonNumberById?: ReadonlyMap<string, number>,
 ): ProgressCounts {
   const total = Math.max(0, season.episode_count);
   if (!memberId || total === 0) return { watched: 0, total };
   const watchedSet = new Set<number>();
   for (const w of watches) {
+    const matchesSeason =
+      w.season_id === season.id ||
+      (seasonNumberById !== undefined &&
+        w.season_id !== null &&
+        seasonNumberById.get(w.season_id) === season.season_number);
     if (
       w.member_id === memberId &&
-      w.season_id === season.id &&
+      matchesSeason &&
       w.episode_number !== null &&
       w.episode_number >= 1 &&
       w.episode_number <= total
@@ -643,32 +734,87 @@ export function getSeasonMemberProgress(
   return { watched: watchedSet.size, total };
 }
 
+function buildSeasonNumberByIdForItemAndTmdb(
+  item: Pick<DvdItemWithDetails, 'id' | 'tmdb_id' | 'seasons'>,
+  allItems: readonly Pick<DvdItemWithDetails, 'id' | 'tmdb_id' | 'seasons'>[],
+): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const s of item.seasons) {
+    map.set(s.id, s.season_number);
+  }
+  const peers = findDvdItemsByTmdbId(allItems, item.tmdb_id, item.id);
+  for (const peer of peers) {
+    for (const s of peer.seasons) {
+      map.set(s.id, s.season_number);
+    }
+  }
+  return map;
+}
+
 export function getSeriesMemberProgress(
   item: DvdItemWithDetails,
   memberId: string,
+  allItems?: readonly DvdItemWithDetails[],
 ): ProgressCounts {
+  const watches = allItems
+    ? getWatchesForItemOrTmdb(
+        item,
+        allItems,
+        allItems.flatMap((it) => it.watches),
+      )
+    : item.watches;
+  const seasonNumberById = allItems
+    ? buildSeasonNumberByIdForItemAndTmdb(item, allItems)
+    : undefined;
   let watched = 0;
   let total = 0;
   for (const season of item.seasons) {
-    const p = getSeasonMemberProgress(season, item.watches, memberId);
+    const p = getSeasonMemberProgress(season, watches, memberId, seasonNumberById);
     watched += p.watched;
     total += p.total;
   }
   return { watched, total };
 }
 
+export function hasMemberWatchedMovie(
+  item: DvdItemWithDetails,
+  memberId: string,
+  allItems?: readonly DvdItemWithDetails[],
+): boolean {
+  if (!memberId) return false;
+  const watches = allItems
+    ? getWatchesForItemOrTmdb(
+        item,
+        allItems,
+        allItems.flatMap((it) => it.watches),
+      )
+    : item.watches;
+  return watches.some(
+    (w) =>
+      w.member_id === memberId && w.season_id === null && w.episode_number === null,
+  );
+}
+
 export function isUnwatchedByMember(
   item: DvdItemWithDetails,
   memberId: string,
+  allItems?: readonly DvdItemWithDetails[],
 ): boolean {
   if (!memberId) return true;
   if (item.media_type === 'movie') {
-    return !hasMemberWatchedMovie(item, memberId);
+    return !hasMemberWatchedMovie(item, memberId, allItems);
   }
-  const progress = getSeriesMemberProgress(item, memberId);
+  const progress = getSeriesMemberProgress(item, memberId, allItems);
   if (progress.total === 0) {
     // Series with no seasons defined yet: check if member has any watch at all
-    return !item.watches.some((w) => w.member_id === memberId);
+    const watches = allItems
+      ? getWatchesForItemOrTmdb(
+          item,
+          allItems,
+          allItems.flatMap((it) => it.watches),
+        )
+      : item.watches;
+    return !watches.some((w) => w.member_id === memberId);
   }
   return progress.watched < progress.total;
 }
@@ -702,11 +848,14 @@ export function filterDvdItems(
       if (filters.mediaType !== 'all' && item.media_type !== filters.mediaType) {
         return false;
       }
-      if (
-        filters.ownershipType !== 'all' &&
-        item.ownership_type !== filters.ownershipType
-      ) {
-        return false;
+      if (filters.ownershipType !== 'all') {
+        const matchesItem = item.ownership_type === filters.ownershipType;
+        const matchesSeason =
+          item.media_type === 'series' &&
+          item.seasons.some(
+            (s) => getEffectiveSeasonOwnership(item, s) === filters.ownershipType,
+          );
+        if (!matchesItem && !matchesSeason) return false;
       }
       if (filters.missingOrLoanedOnly && !isItemOrAnySeasonOut(item)) {
         return false;
@@ -714,7 +863,7 @@ export function filterDvdItems(
       if (
         filters.unwatchedByActiveMember &&
         activeMemberId &&
-        !isUnwatchedByMember(item, activeMemberId)
+        !isUnwatchedByMember(item, activeMemberId, items)
       ) {
         return false;
       }
@@ -738,25 +887,31 @@ export function filterDvdItems(
         return false;
       }
       if (roomLocationIds) {
-        if (item.ownership_type !== 'physical') return false;
-        const matchesItem = Boolean(
-          item.location_id && roomLocationIds.has(item.location_id),
-        );
+        const matchesItem =
+          item.ownership_type === 'physical' &&
+          Boolean(item.location_id && roomLocationIds.has(item.location_id));
         const matchesSeason =
           item.media_type === 'series' &&
           item.seasons.some((s) => {
+            if (getEffectiveSeasonOwnership(item, s) !== 'physical') {
+              return false;
+            }
             const effLocId = getEffectiveSeasonLocation(item, s).location_id;
             return Boolean(effLocId && roomLocationIds.has(effLocId));
           });
         if (!matchesItem && !matchesSeason) return false;
       }
       if (filters.locationId) {
-        if (item.ownership_type !== 'physical') return false;
-        const matchesItem = item.location_id === filters.locationId;
+        const matchesItem =
+          item.ownership_type === 'physical' &&
+          item.location_id === filters.locationId;
         const matchesSeason =
           item.media_type === 'series' &&
           item.seasons.some(
-            (s) => getEffectiveSeasonLocation(item, s).location_id === filters.locationId,
+            (s) =>
+              getEffectiveSeasonOwnership(item, s) === 'physical' &&
+              getEffectiveSeasonLocation(item, s).location_id ===
+                filters.locationId,
           );
         if (!matchesItem && !matchesSeason) return false;
       }
@@ -890,18 +1045,26 @@ export function buildShelfLocationView(
   };
 
   for (const item of items) {
-    if (item.ownership_type !== 'physical') continue;
-
-    const overriddenSeasons =
+    const physicalSeasons =
       item.media_type === 'series'
-        ? item.seasons.filter((s) => s.location_id !== null || s.shelf_level !== null)
+        ? item.seasons.filter(
+            (s) => getEffectiveSeasonOwnership(item, s) === 'physical',
+          )
         : [];
+    const hasPhysicalParent = item.ownership_type === 'physical';
+    if (!hasPhysicalParent && physicalSeasons.length === 0) continue;
+
+    const overriddenSeasons = hasPhysicalParent
+      ? physicalSeasons.filter(
+          (s) => s.location_id !== null || s.shelf_level !== null,
+        )
+      : physicalSeasons;
     const allSeasonsOverridden =
       item.media_type === 'series' &&
       item.seasons.length > 0 &&
       overriddenSeasons.length === item.seasons.length;
 
-    if (!allSeasonsOverridden) {
+    if (hasPhysicalParent && !allSeasonsOverridden) {
       addPlacement(item.location_id, item.shelf_level, {
         key: `item:${item.id}`,
         item,
@@ -1032,6 +1195,36 @@ export function buildRoomShelvesView(
 // Random picker
 // =============================================================================
 
+export function deduplicateDvdItemsByTmdbBestQuality<
+  T extends Pick<DvdItem, 'id' | 'tmdb_id' | 'ownership_type' | 'format' | 'presence_status'>,
+>(items: readonly T[]): T[] {
+  const bestByKey = new Map<string, T>();
+  const order: string[] = [];
+
+  for (const item of items) {
+    const normalizedTmdb = normalizeValidTmdbId(item.tmdb_id);
+    const key = normalizedTmdb !== null ? `tmdb:${normalizedTmdb}` : `id:${item.id}`;
+    const existing = bestByKey.get(key);
+    if (!existing) {
+      bestByKey.set(key, item);
+      order.push(key);
+      continue;
+    }
+    const candidateRank = rankDvdQuality(item);
+    const existingRank = rankDvdQuality(existing);
+    if (
+      candidateRank > existingRank ||
+      (candidateRank === existingRank &&
+        existing.presence_status !== 'on_shelf' &&
+        item.presence_status === 'on_shelf')
+    ) {
+      bestByKey.set(key, item);
+    }
+  }
+
+  return order.map((key) => bestByKey.get(key)!);
+}
+
 export function filterRandomCandidates(
   items: DvdItemWithDetails[],
   criteria: DvdRandomCriteria,
@@ -1039,7 +1232,7 @@ export function filterRandomCandidates(
   const genreNorms = new Set(criteria.genres.map(normalizeSearchText).filter(Boolean));
   const langNorms = new Set(criteria.languages.map(normalizeSearchText).filter(Boolean));
 
-  return items.filter((item) => {
+  const matched = items.filter((item) => {
     if (criteria.mediaType !== 'any' && item.media_type !== criteria.mediaType) {
       return false;
     }
@@ -1064,12 +1257,14 @@ export function filterRandomCandidates(
     }
     if (criteria.unwatchedByMemberIds.length > 0) {
       const unwatchedByAll = criteria.unwatchedByMemberIds.every((memberId) =>
-        isUnwatchedByMember(item, memberId),
+        isUnwatchedByMember(item, memberId, items),
       );
       if (!unwatchedByAll) return false;
     }
     return true;
   });
+
+  return deduplicateDvdItemsByTmdbBestQuality(matched);
 }
 
 export function pickRandomItem(
@@ -1098,6 +1293,7 @@ export interface FamilyPoolItemSummary {
   item: DvdItemWithDetails;
   memberIds: string[];
   weight: number;
+  pooledItemIds: string[];
 }
 
 export interface FamilyPoolMemberCount {
@@ -1121,35 +1317,67 @@ export function buildFamilyPoolSummary(
   const memberVoteMap = new Map<string, number>();
   for (const m of members) memberVoteMap.set(m.id, 0);
 
-  const grouped = new Map<string, Set<string>>();
+  const grouped = new Map<
+    string,
+    {
+      bestItem: DvdItemWithDetails;
+      memberSet: Set<string>;
+      pooledItemIds: Set<string>;
+    }
+  >();
+
   for (const entry of poolEntries) {
-    if (!itemMap.has(entry.item_id) || !memberOrder.has(entry.member_id)) {
+    const item = itemMap.get(entry.item_id);
+    if (!item || !memberOrder.has(entry.member_id)) {
       continue;
     }
-    const set = grouped.get(entry.item_id) ?? new Set<string>();
-    if (!set.has(entry.member_id)) {
-      set.add(entry.member_id);
+    const normalizedTmdb = normalizeValidTmdbId(item.tmdb_id);
+    const groupKey =
+      normalizedTmdb !== null ? `tmdb:${normalizedTmdb}` : `id:${item.id}`;
+
+    let group = grouped.get(groupKey);
+    if (!group) {
+      group = {
+        bestItem: item,
+        memberSet: new Set<string>(),
+        pooledItemIds: new Set<string>(),
+      };
+      grouped.set(groupKey, group);
+    } else {
+      const candidateRank = rankDvdQuality(item);
+      const existingRank = rankDvdQuality(group.bestItem);
+      if (
+        candidateRank > existingRank ||
+        (candidateRank === existingRank &&
+          group.bestItem.presence_status !== 'on_shelf' &&
+          item.presence_status === 'on_shelf')
+      ) {
+        group.bestItem = item;
+      }
+    }
+
+    group.pooledItemIds.add(item.id);
+    if (!group.memberSet.has(entry.member_id)) {
+      group.memberSet.add(entry.member_id);
       memberVoteMap.set(
         entry.member_id,
         (memberVoteMap.get(entry.member_id) ?? 0) + 1,
       );
     }
-    grouped.set(entry.item_id, set);
   }
 
   let totalVotes = 0;
   const entries: FamilyPoolItemSummary[] = [];
-  for (const [itemId, memberSet] of grouped.entries()) {
-    const item = itemMap.get(itemId);
-    if (!item) continue;
-    const memberIds = Array.from(memberSet).sort(
+  for (const group of grouped.values()) {
+    const memberIds = Array.from(group.memberSet).sort(
       (a, b) => (memberOrder.get(a) ?? 999) - (memberOrder.get(b) ?? 999),
     );
     totalVotes += memberIds.length;
     entries.push({
-      item,
+      item: group.bestItem,
       memberIds,
       weight: memberIds.length,
+      pooledItemIds: Array.from(group.pooledItemIds),
     });
   }
 
@@ -1254,22 +1482,177 @@ export function extractCatalogSuggestions(
   };
 }
 
+function normalizeValidTmdbId(
+  tmdbId: number | null | undefined,
+): number | null {
+  if (typeof tmdbId !== 'number' || !Number.isFinite(tmdbId) || tmdbId <= 0) {
+    return null;
+  }
+  return Math.round(tmdbId);
+}
+
+/**
+ * Returns every item sharing the exact same valid tmdb_id (excluding excludeId if provided).
+ */
+export function findDvdItemsByTmdbId<T extends Pick<DvdItem, 'id' | 'tmdb_id'>>(
+  items: readonly T[],
+  tmdbId: number | null | undefined,
+  excludeId?: string | null,
+): T[] {
+  const target = normalizeValidTmdbId(tmdbId);
+  if (target === null) return [];
+  return items.filter(
+    (item) =>
+      normalizeValidTmdbId(item.tmdb_id) === target &&
+      (!excludeId || item.id !== excludeId),
+  );
+}
+
+/**
+ * Returns the number of copies per valid tmdb_id (used for the ×2 / ×N badge).
+ */
+export function getDvdDuplicateCountMap(
+  items: readonly Pick<DvdItem, 'tmdb_id'>[],
+): Map<number, number> {
+  const counts = new Map<number, number>();
+  for (const item of items) {
+    const id = normalizeValidTmdbId(item.tmdb_id);
+    if (id === null) continue;
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/**
+ * Ranks support quality: 4K (3) > Blu-ray (2) > DVD / Coffret (1) > streaming_only (0).
+ */
+export function rankDvdQuality(
+  item: Pick<DvdItem, 'ownership_type' | 'format'>,
+): number {
+  if (item.ownership_type === 'streaming_only') return 0;
+  switch (item.format) {
+    case '4K':
+      return 3;
+    case 'Blu-ray':
+      return 2;
+    case 'DVD':
+    case 'Coffret':
+      return 1;
+    default:
+      return 0;
+  }
+}
+
+/**
+ * Returns watches linked to item.id OR any other item sharing the same tmdb_id,
+ * deduplicated by watch row ID.
+ */
+export function getWatchesForItemOrTmdb(
+  item: Pick<DvdItem, 'id' | 'tmdb_id'>,
+  allItems: readonly Pick<DvdItem, 'id' | 'tmdb_id'>[],
+  allWatches: readonly DvdWatch[],
+): DvdWatch[] {
+  const relatedIds = new Set<string>([item.id]);
+  for (const other of findDvdItemsByTmdbId(allItems, item.tmdb_id, item.id)) {
+    relatedIds.add(other.id);
+  }
+
+  const seenWatchIds = new Set<string>();
+  const result: DvdWatch[] = [];
+  for (const w of allWatches) {
+    if (!relatedIds.has(w.item_id) || seenWatchIds.has(w.id)) continue;
+    seenWatchIds.add(w.id);
+    result.push(w);
+  }
+  return result;
+}
+
+/**
+ * Builds the updateDvdItem payload to convert an existing streaming_only item
+ * into a physical item while preserving its ID, seasons IDs, and all dvd_watches.
+ */
+export function buildConvertedPhysicalInput(
+  existingStreamingItem: DvdItemWithDetails,
+  physicalPayload: DvdItemInput,
+): DvdItemInput {
+  const base = dvdItemToInput(existingStreamingItem);
+  const existingSeasonByNumber = new Map(
+    existingStreamingItem.seasons.map((s) => [s.season_number, s]),
+  );
+
+  const nextSeasons =
+    physicalPayload.media_type === 'series'
+      ? (physicalPayload.seasons.length > 0
+          ? physicalPayload.seasons
+          : base.seasons
+        ).map((s) => {
+          const match = existingSeasonByNumber.get(s.season_number);
+          return {
+            ...s,
+            id: match?.id ?? s.id,
+            owner_member_ids:
+              s.owner_member_ids !== undefined
+                ? [...s.owner_member_ids]
+                : match
+                  ? [...match.owner_member_ids]
+                  : [],
+          };
+        })
+      : [];
+
+  return {
+    ...base,
+    media_type: physicalPayload.media_type,
+    ownership_type: 'physical',
+    source_note: null,
+    title_fr: physicalPayload.title_fr.trim() || base.title_fr,
+    title_original: physicalPayload.title_original ?? base.title_original,
+    year: physicalPayload.year ?? base.year,
+    director: physicalPayload.director ?? base.director,
+    cast_members:
+      physicalPayload.cast_members.length > 0
+        ? [...physicalPayload.cast_members]
+        : base.cast_members,
+    genres:
+      physicalPayload.genres.length > 0
+        ? [...physicalPayload.genres]
+        : base.genres,
+    duration_min: physicalPayload.duration_min ?? base.duration_min,
+    format: physicalPayload.format,
+    languages:
+      physicalPayload.languages.length > 0
+        ? [...physicalPayload.languages]
+        : base.languages,
+    synopsis: physicalPayload.synopsis ?? base.synopsis,
+    poster_url: physicalPayload.poster_url ?? base.poster_url,
+    tmdb_id: physicalPayload.tmdb_id ?? base.tmdb_id,
+    barcode: physicalPayload.barcode ?? base.barcode,
+    location_id: physicalPayload.location_id,
+    shelf_level: physicalPayload.location_id ? physicalPayload.shelf_level : null,
+    shelf_order: physicalPayload.shelf_order ?? base.shelf_order,
+    presence_status: 'on_shelf',
+    loaned_to: null,
+    loaned_at: null,
+    owner_member_ids:
+      physicalPayload.owner_member_ids !== undefined
+        ? [...physicalPayload.owner_member_ids]
+        : [...existingStreamingItem.owner_member_ids],
+    is_exact: true,
+    note: physicalPayload.note ?? base.note,
+    seasons: nextSeasons,
+  };
+}
+
 export function findProbableDuplicate(
   candidate: { title_fr: string; year: number | null; tmdb_id?: number | null },
   existingItems: DvdItem[],
 ): DvdItem | null {
-  const candidateTmdbId =
-    typeof candidate.tmdb_id === 'number' &&
-    Number.isFinite(candidate.tmdb_id) &&
-    candidate.tmdb_id > 0
-      ? Math.round(candidate.tmdb_id)
-      : null;
+  const candidateTmdbId = normalizeValidTmdbId(candidate.tmdb_id);
 
   if (candidateTmdbId !== null) {
-    for (const item of existingItems) {
-      if (item.tmdb_id === candidateTmdbId) {
-        return item;
-      }
+    const byTmdb = findDvdItemsByTmdbId(existingItems, candidateTmdbId);
+    if (byTmdb.length > 0) {
+      return byTmdb[0];
     }
   }
 
@@ -1541,6 +1924,138 @@ export function filterAndSortWishlistItems(
 // Ownership & Physical Collection Stats (multi-owner, 1 season = 1 series)
 // =============================================================================
 
+export function hasBoxsetCommonFieldsChanged(
+  original: Pick<
+    DvdItem,
+    'format' | 'barcode' | 'location_id' | 'shelf_level' | 'owner_member_ids'
+  >,
+  next: Pick<
+    DvdItemInput,
+    'format' | 'barcode' | 'location_id' | 'shelf_level' | 'owner_member_ids'
+  >,
+): boolean {
+  const normText = (v: string | null | undefined) => (v ?? '').trim();
+  const nextLoc = normText(next.location_id) || null;
+  const origLoc = normText(original.location_id) || null;
+  const nextLevel = nextLoc ? (next.shelf_level ?? null) : null;
+  const origLevel = origLoc ? (original.shelf_level ?? null) : null;
+
+  return (
+    original.format !== next.format ||
+    normText(original.barcode) !== normText(next.barcode) ||
+    origLoc !== nextLoc ||
+    origLevel !== nextLevel ||
+    !areOwnerListsEqual(original.owner_member_ids, next.owner_member_ids)
+  );
+}
+
+export function evaluateBoxsetMovieLink(
+  candidate: Pick<DvdItem, 'boxset_id' | 'owner_member_ids'>,
+  targetBoxsetId: string | null,
+  targetOwners: readonly string[],
+): { inOtherBoxset: boolean; ownersDiffer: boolean } {
+  const inOtherBoxset = Boolean(
+    candidate.boxset_id &&
+      (!targetBoxsetId || candidate.boxset_id !== targetBoxsetId),
+  );
+  const ownersDiffer = !areOwnerListsEqual(
+    candidate.owner_member_ids,
+    targetOwners,
+  );
+  return { inOtherBoxset, ownersDiffer };
+}
+
+export interface BoxsetDraftAnalysis {
+  toAdd: string[];
+  toRemove: string[];
+  detachCurrentItem: boolean;
+  finalMovieCount: number;
+  currentBoxsetDissolved: boolean;
+  dissolvedOriginBoxsetIds: string[];
+  moviesChanged: boolean;
+}
+
+export function analyzeBoxsetDraftChanges(params: {
+  currentItemId: string;
+  currentBoxsetId: string | null;
+  boxsetActive: boolean;
+  initialOtherMovieIds: readonly string[];
+  draftOtherMovieIds: readonly string[];
+  allItems: readonly Pick<DvdItem, 'id' | 'media_type' | 'boxset_id'>[];
+}): BoxsetDraftAnalysis {
+  const {
+    currentItemId,
+    currentBoxsetId,
+    boxsetActive,
+    initialOtherMovieIds,
+    draftOtherMovieIds,
+    allItems,
+  } = params;
+
+  const normalizeOtherIds = (ids: readonly string[]) =>
+    Array.from(new Set(ids.filter((id) => Boolean(id) && id !== currentItemId)));
+
+  const initialUnique = normalizeOtherIds(initialOtherMovieIds);
+  const draftUnique = normalizeOtherIds(draftOtherMovieIds);
+  const initialSet = new Set(initialUnique);
+  const draftSet = new Set(draftUnique);
+
+  const moviesChanged =
+    initialUnique.slice().sort().join(',') !==
+    draftUnique.slice().sort().join(',');
+
+  if (!boxsetActive) {
+    return {
+      toAdd: [],
+      toRemove: [],
+      detachCurrentItem: Boolean(currentBoxsetId),
+      finalMovieCount: 0,
+      currentBoxsetDissolved: Boolean(currentBoxsetId && initialSet.size <= 1),
+      dissolvedOriginBoxsetIds: [],
+      moviesChanged,
+    };
+  }
+
+  const toAdd = draftUnique.filter((id) => !initialSet.has(id));
+  const toRemove = initialUnique.filter((id) => !draftSet.has(id));
+  const finalMovieCount = 1 + draftUnique.length;
+  const currentBoxsetDissolved = Boolean(
+    currentBoxsetId && finalMovieCount <= 1,
+  );
+
+  // Predict dissolution of origin boxsets for movies moved in via toAdd
+  const itemById = new Map(allItems.map((it) => [it.id, it]));
+  const movedOutByOriginBoxset = new Map<string, number>();
+  for (const movieId of toAdd) {
+    const originBoxsetId = itemById.get(movieId)?.boxset_id ?? null;
+    if (!originBoxsetId || originBoxsetId === currentBoxsetId) continue;
+    movedOutByOriginBoxset.set(
+      originBoxsetId,
+      (movedOutByOriginBoxset.get(originBoxsetId) ?? 0) + 1,
+    );
+  }
+
+  const dissolvedOriginBoxsetIds: string[] = [];
+  for (const [originBoxsetId, movedOutCount] of movedOutByOriginBoxset) {
+    const totalInOrigin = allItems.filter(
+      (it) => it.media_type === 'movie' && it.boxset_id === originBoxsetId,
+    ).length;
+    if (totalInOrigin - movedOutCount <= 1) {
+      dissolvedOriginBoxsetIds.push(originBoxsetId);
+    }
+  }
+
+  return {
+    toAdd,
+    toRemove,
+    detachCurrentItem: false,
+    finalMovieCount,
+    currentBoxsetDissolved,
+    dissolvedOriginBoxsetIds,
+    moviesChanged,
+  };
+}
+
 export function normalizeOwnerMemberIds(
   rawIds: unknown,
   legacySingleId?: unknown,
@@ -1686,16 +2201,17 @@ export function computeMemberCollectionStats(
   };
 
   for (const item of items) {
-    if (item.ownership_type !== 'physical') continue;
     if (item.media_type === 'movie') {
+      if (item.ownership_type !== 'physical') continue;
       creditUnit(item.owner_member_ids, 'movies');
     } else {
       const itemSeasons = seasonsByItem.get(item.id) ?? [];
       if (itemSeasons.length > 0) {
         for (const s of itemSeasons) {
+          if (getEffectiveSeasonOwnership(item, s) !== 'physical') continue;
           creditUnit(getEffectiveSeasonOwners(item, s), 'series');
         }
-      } else {
+      } else if (item.ownership_type === 'physical') {
         creditUnit(item.owner_member_ids, 'series');
       }
     }

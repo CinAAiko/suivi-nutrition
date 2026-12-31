@@ -7,6 +7,7 @@ import {
   Gift,
   HardDrive,
   User,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/ThemeToggle';
@@ -22,6 +23,8 @@ interface DvdMenuDrawerProps {
   onOpenSettings: () => void;
   itemCount: number;
   wishlistCount: number;
+  isOffline?: boolean;
+  wishlistLoaded?: boolean;
 }
 
 export function DvdMenuDrawer({
@@ -33,6 +36,8 @@ export function DvdMenuDrawer({
   onOpenSettings,
   itemCount,
   wishlistCount,
+  isOffline = false,
+  wishlistLoaded = true,
 }: DvdMenuDrawerProps) {
   if (!open) return null;
 
@@ -136,7 +141,11 @@ export function DvdMenuDrawer({
                   Wishlist
                 </span>
                 <span className="block text-[11px] text-[var(--text-secondary)]">
-                  {wishlistCount} envie{wishlistCount > 1 ? 's' : ''} · code PIN
+                  {isOffline
+                    ? 'Indisponible hors ligne'
+                    : wishlistLoaded
+                      ? `${wishlistCount} envie${wishlistCount > 1 ? 's' : ''} · code PIN`
+                      : 'Protégée · code PIN'}
                 </span>
               </span>
             </span>
@@ -193,10 +202,19 @@ export function DvdMenuDrawer({
         <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3.5 py-3 shadow-sm dark:shadow-none">
           <div className="flex items-center gap-2 text-xs font-medium">
             {dvdStorageMode === 'supabase' ? (
-              <>
-                <Database className="h-4 w-4 text-amber-700 dark:text-[#f59e0b]" />
-                <span className="text-amber-700 dark:text-[#f59e0b]">Supabase connecté</span>
-              </>
+              isOffline ? (
+                <>
+                  <WifiOff className="h-4 w-4 text-amber-700 dark:text-amber-400" />
+                  <span className="text-amber-700 dark:text-amber-400">
+                    Hors ligne (cache local)
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Database className="h-4 w-4 text-amber-700 dark:text-[#f59e0b]" />
+                  <span className="text-amber-700 dark:text-[#f59e0b]">Supabase connecté</span>
+                </>
+              )
             ) : (
               <>
                 <HardDrive className="h-4 w-4 text-amber-700 dark:text-amber-400" />

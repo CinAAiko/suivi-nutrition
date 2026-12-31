@@ -211,6 +211,7 @@ function mergeSeasonsPreservingPhysical(
       episode_count: ts.episode_count,
       year: ts.year ?? existing?.year ?? null,
       poster_url: ts.poster_url ?? existing?.poster_url ?? null,
+      ownership_type: existing?.ownership_type ?? null,
       location_id: existing?.location_id ?? null,
       shelf_level: existing?.shelf_level ?? null,
       presence_status: existing?.presence_status ?? null,

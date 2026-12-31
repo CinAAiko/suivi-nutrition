@@ -18,6 +18,10 @@ import {
   type NutritionBackupTables,
 } from '../backup';
 import { STORAGE_KEYS } from '../constants';
+import {
+  exportDvdDataWithWarnings,
+  validateDvdBackupPayload,
+} from '../dvd/dataStore';
 import { DVD_STORAGE_KEYS } from '../dvd/types';
 import type { TransferClientLike } from '../supabaseTransfer';
 
@@ -208,6 +212,7 @@ function makeDvdFixture(suffix = 'a'): DvdBackupTables {
         created_at: '2026-12-01T10:00:00.000Z',
       },
     ],
+    dvd_boxsets: [],
     dvd_items: [
       {
         id: itemId,
@@ -230,6 +235,7 @@ function makeDvdFixture(suffix = 'a'): DvdBackupTables {
         location_id: locId,
         shelf_level: 2,
         shelf_order: 1,
+        boxset_id: null,
         presence_status: 'on_shelf',
         loaned_to: null,
         loaned_at: null,
@@ -248,6 +254,7 @@ function makeDvdFixture(suffix = 'a'): DvdBackupTables {
         episode_count: 10,
         year: 2020,
         poster_url: null,
+        ownership_type: null,
         location_id: locId,
         shelf_level: 2,
         presence_status: 'on_shelf',
@@ -709,6 +716,28 @@ describe('parseBackupFile', () => {
     });
     assert.equal(legacyDvd.format, 'legacy_dvd');
     assert.equal(legacyDvd.hasDvd, true);
+
+    // Rejects invalid dvd_seasons.ownership_type
+    const invalidSeasonOwnership = {
+      ...dvd,
+      dvd_seasons: dvd.dvd_seasons.map((s, idx) =>
+        idx === 0 ? { ...s, ownership_type: 'invalid' } : s,
+      ),
+    };
+    assert.throws(
+      () =>
+        parseBackupFile(
+          JSON.stringify({
+            backup_version: 1,
+            app: 'portail-famille',
+            exported_at: '2026-12-31T10:00:00.000Z',
+            storage_mode: 'local',
+            meta: { counts: {} },
+            dvd: invalidSeasonOwnership,
+          }),
+        ),
+      /ownership_type/,
+    );
     assert.deepEqual(legacyDvd.dvd?.dvd_rooms, []);
     assert.deepEqual(legacyDvd.dvd?.dvd_random_pool, []);
     assert.deepEqual(legacyDvd.dvd?.dvd_temp_lists, []);
@@ -930,10 +959,13 @@ describe('restorePortalBackup (localStorage & mock Supabase)', () => {
     assert.equal(deleteOrder[12], 'dvd_temp_list_members');
     assert.equal(deleteOrder[13], 'dvd_temp_lists');
     assert.equal(deleteOrder[14], 'dvd_random_pool');
-    assert.equal(deleteOrder[20], 'dvd_members');
+    assert.equal(deleteOrder[21], 'dvd_members');
     assert.ok(deleteOrder.indexOf('dvd_watches') < deleteOrder.indexOf('dvd_seasons'));
     assert.ok(deleteOrder.indexOf('dvd_seasons') < deleteOrder.indexOf('dvd_items'));
-    assert.ok(deleteOrder.indexOf('dvd_items') < deleteOrder.indexOf('dvd_locations'));
+    assert.ok(deleteOrder.indexOf('dvd_items') < deleteOrder.indexOf('dvd_boxsets'));
+    assert.ok(
+      deleteOrder.indexOf('dvd_boxsets') < deleteOrder.indexOf('dvd_locations'),
+    );
     assert.ok(
       deleteOrder.indexOf('dvd_locations') < deleteOrder.indexOf('dvd_rooms'),
     );
@@ -978,5 +1010,402 @@ describe('restorePortalBackup (localStorage & mock Supabase)', () => {
     assert.equal(result.dvd.dvd_random_pool, 0);
     assert.deepEqual(result.missingTables, ['dvd_random_pool']);
     assert.equal(result.warnings.length, 1);
+  });
+
+  it('preserves dvd_seasons.ownership_type (null, physical, streaming_only) end-to-end across export, validation, merge, and replace', async () => {
+    const buildMultiSeasonDvd = (): DvdBackupTables => {
+      const base = makeDvdFixture('s');
+      const sBase = base.dvd_seasons[0];
+      return {
+        ...base,
+        dvd_seasons: [
+          { ...sBase, id: sBase.id, season_number: 1, ownership_type: null },
+          {
+            ...sBase,
+            id: 'season-phys',
+            season_number: 2,
+            ownership_type: 'physical',
+          },
+          {
+            ...sBase,
+            id: 'season-stream',
+            season_number: 3,
+            ownership_type: 'streaming_only',
+          },
+        ],
+      };
+    };
+
+    const dvdMulti = buildMultiSeasonDvd();
+
+    // 1a. Export in localStorage preserves exact values (and normalizes omitted field to null)
+    const legacyStored = {
+      ...dvdMulti,
+      dvd_seasons: dvdMulti.dvd_seasons.map((s) => {
+        if (s.season_number === 1) {
+          const copy: Record<string, unknown> = { ...s };
+          delete copy.ownership_type;
+          return copy;
+        }
+        return s;
+      }),
+    };
+    window.localStorage.setItem(
+      DVD_STORAGE_KEYS.localDb,
+      JSON.stringify(legacyStored),
+    );
+    const localExport = await exportPortalBackup({
+      nutrition: false,
+      dvd: true,
+    });
+    assert.deepEqual(
+      localExport.payload.dvd?.dvd_seasons.map((s) => [
+        s.season_number,
+        s.ownership_type,
+      ]),
+      [
+        [1, null],
+        [2, 'physical'],
+        [3, 'streaming_only'],
+      ],
+    );
+
+    // 1b. Export via mock Supabase (fetchAllRows('dvd_seasons', ...)) preserves exact values
+    const supabaseExportClient = createFakeTransferClient(
+      dvdMulti as unknown as Record<string, Record<string, unknown>[]>,
+    );
+    const supabaseExport = await exportDvdDataWithWarnings({
+      client: supabaseExportClient.client,
+    });
+    assert.deepEqual(
+      supabaseExport.payload.dvd_seasons.map((s) => [
+        s.season_number,
+        s.ownership_type,
+      ]),
+      [
+        [1, null],
+        [2, 'physical'],
+        [3, 'streaming_only'],
+      ],
+    );
+
+    // 2. Parsing & validation: accepts valid values, defaults legacy missing field to null, rejects invalid values
+    const parsedLegacyPortal = parseBackupFile({
+      backup_version: 1,
+      app: 'portail-famille',
+      dvd: {
+        ...dvdMulti,
+        dvd_seasons: dvdMulti.dvd_seasons.map((s) => {
+          const copy: Record<string, unknown> = { ...s };
+          delete copy.ownership_type;
+          return copy;
+        }),
+      },
+    });
+    assert.deepEqual(
+      parsedLegacyPortal.dvd?.dvd_seasons.map((s) => s.ownership_type),
+      [null, null, null],
+    );
+
+    const parsedLegacyDvd = parseBackupFile({
+      version: 1,
+      exported_at: '2026-12-31T00:00:00.000Z',
+      dvd_members: dvdMulti.dvd_members,
+      dvd_locations: dvdMulti.dvd_locations.map((l) => ({ ...l, room_id: null })),
+      dvd_items: dvdMulti.dvd_items,
+      dvd_seasons: dvdMulti.dvd_seasons.map((s) => {
+        const copy: Record<string, unknown> = { ...s };
+        delete copy.ownership_type;
+        return copy;
+      }),
+      dvd_watches: dvdMulti.dvd_watches,
+    });
+    assert.deepEqual(
+      parsedLegacyDvd.dvd?.dvd_seasons.map((s) => s.ownership_type),
+      [null, null, null],
+    );
+
+    for (const badValue of ['invalid', '', 42]) {
+      const badDvdPayload = {
+        ...dvdMulti,
+        dvd_seasons: dvdMulti.dvd_seasons.map((s, idx) =>
+          idx === 0 ? { ...s, ownership_type: badValue } : s,
+        ),
+      };
+      assert.throws(
+        () =>
+          parseBackupFile({
+            backup_version: 1,
+            app: 'portail-famille',
+            dvd: badDvdPayload,
+          }),
+        /ownership_type/,
+      );
+      assert.throws(
+        () => validateDvdBackupPayload(badDvdPayload),
+        /ownership_type/,
+      );
+    }
+
+    // 3a. Restore in localStorage: replace preserves exact values
+    const parsedInitial = parseBackupFile({
+      backup_version: 1,
+      app: 'portail-famille',
+      dvd: dvdMulti,
+    });
+    await restorePortalBackup(parsedInitial, {
+      sections: { nutrition: false, dvd: true },
+      mode: 'replace',
+    });
+    let storedAfter = JSON.parse(
+      window.localStorage.getItem(DVD_STORAGE_KEYS.localDb) ?? '{}',
+    ) as DvdBackupTables;
+    assert.deepEqual(
+      storedAfter.dvd_seasons.map((s) => [s.season_number, s.ownership_type]),
+      [
+        [1, null],
+        [2, 'physical'],
+        [3, 'streaming_only'],
+      ],
+    );
+
+    // 3b. Restore in localStorage: merge transitions streaming_only -> physical, physical -> streaming_only, null -> physical
+    const updatedMulti: DvdBackupTables = {
+      ...dvdMulti,
+      dvd_seasons: [
+        {
+          ...dvdMulti.dvd_seasons[0],
+          id: 'season-null-alt',
+          ownership_type: 'physical',
+        },
+        {
+          ...dvdMulti.dvd_seasons[1],
+          id: 'season-phys-alt',
+          ownership_type: 'streaming_only',
+        },
+        {
+          ...dvdMulti.dvd_seasons[2],
+          id: 'season-stream-alt',
+          ownership_type: 'physical',
+        },
+      ],
+      dvd_watches: dvdMulti.dvd_watches.map((w) => ({
+        ...w,
+        season_id: 'season-null-alt',
+      })),
+    };
+    const parsedUpdated = parseBackupFile({
+      backup_version: 1,
+      app: 'portail-famille',
+      dvd: updatedMulti,
+    });
+    await restorePortalBackup(parsedUpdated, {
+      sections: { nutrition: false, dvd: true },
+      mode: 'merge',
+    });
+    storedAfter = JSON.parse(
+      window.localStorage.getItem(DVD_STORAGE_KEYS.localDb) ?? '{}',
+    ) as DvdBackupTables;
+    assert.equal(storedAfter.dvd_seasons.length, 3);
+    assert.deepEqual(
+      storedAfter.dvd_seasons
+        .sort((a, b) => a.season_number - b.season_number)
+        .map((s) => [s.season_number, s.ownership_type]),
+      [
+        [1, 'physical'],
+        [2, 'streaming_only'],
+        [3, 'physical'],
+      ],
+    );
+
+    // 4a. Restore in mock Supabase: replace inserts exact ownership_type values
+    const replaceMock = createFakeTransferClient({});
+    await restorePortalBackup(parsedInitial, {
+      sections: { nutrition: false, dvd: true },
+      mode: 'replace',
+      client: replaceMock.client,
+    });
+    const insertedSeasons = replaceMock.calls.inserts.find(
+      (c) => c.table === 'dvd_seasons',
+    )?.rows as Array<{ season_number: number; ownership_type: string | null }>;
+    assert.deepEqual(
+      insertedSeasons.map((s) => [s.season_number, s.ownership_type]),
+      [
+        [1, null],
+        [2, 'physical'],
+        [3, 'streaming_only'],
+      ],
+    );
+
+    // 4b. Restore in mock Supabase: merge upserts on item_id,season_number preserving updated ownership_type
+    const mergeMock = createFakeTransferClient({});
+    await restorePortalBackup(parsedUpdated, {
+      sections: { nutrition: false, dvd: true },
+      mode: 'merge',
+      client: mergeMock.client,
+    });
+    const upsertCall = mergeMock.calls.upserts.find(
+      (c) => c.table === 'dvd_seasons',
+    );
+    assert.equal(upsertCall?.onConflict, 'item_id,season_number');
+    assert.deepEqual(
+      (
+        upsertCall?.rows as Array<{
+          season_number: number;
+          ownership_type: string | null;
+        }>
+      ).map((s) => [s.season_number, s.ownership_type]),
+      [
+        [1, 'physical'],
+        [2, 'streaming_only'],
+        [3, 'physical'],
+      ],
+    );
+  });
+
+  it('round-trips dvd_boxsets and dvd_items.boxset_id across export, validation, localStorage and Supabase restore', async () => {
+    const base = makeDvdFixture('box');
+    const boxsetId = 'boxset-1';
+    const movie1 = {
+      ...base.dvd_items[0],
+      id: 'movie-1',
+      media_type: 'movie' as const,
+      title_fr: 'Film Coffret 1',
+      boxset_id: boxsetId,
+    };
+    const movie2 = {
+      ...base.dvd_items[0],
+      id: 'movie-2',
+      media_type: 'movie' as const,
+      title_fr: 'Film Coffret 2',
+      boxset_id: boxsetId,
+    };
+    const dvdWithBoxset: DvdBackupTables = {
+      ...base,
+      dvd_boxsets: [
+        {
+          id: boxsetId,
+          name: 'Coffret Test',
+          format: 'Blu-ray',
+          barcode: '3334445556667',
+          location_id: base.dvd_locations[0].id,
+          shelf_level: 2,
+          owner_member_ids: [base.dvd_members[0].id],
+          note: null,
+          created_at: '2026-12-31T08:00:00.000Z',
+        },
+      ],
+      dvd_items: [movie1, movie2],
+      dvd_seasons: [],
+      dvd_watches: [],
+      dvd_random_pool: [],
+      dvd_temp_list_items: [],
+      dvd_perm_list_items: [],
+    };
+
+    // 1. Parse & validate portal backup containing dvd_boxsets
+    const parsed = parseBackupFile({
+      backup_version: 1,
+      app: 'portail-famille',
+      dvd: dvdWithBoxset,
+    });
+    assert.equal(parsed.dvd?.dvd_boxsets.length, 1);
+    assert.equal(parsed.dvd?.dvd_boxsets[0].name, 'Coffret Test');
+    assert.deepEqual(
+      parsed.dvd?.dvd_items.map((it) => it.boxset_id),
+      [boxsetId, boxsetId],
+    );
+
+    // 2. Legacy export without dvd_boxsets parses cleanly
+    const legacyDvd: Record<string, unknown> = {
+      ...base,
+      dvd_items: base.dvd_items.map((it) => {
+        const copy: Record<string, unknown> = { ...it };
+        delete copy.boxset_id;
+        return copy;
+      }),
+    };
+    delete legacyDvd.dvd_boxsets;
+    const parsedLegacy = parseBackupFile({
+      backup_version: 1,
+      app: 'portail-famille',
+      dvd: legacyDvd,
+    });
+    assert.deepEqual(parsedLegacy.dvd?.dvd_boxsets, []);
+    assert.equal(parsedLegacy.dvd?.dvd_items[0].boxset_id, null);
+
+    // 3. Invalid boxset_id FK rejected by parseBackupFile and validateDvdBackupPayload
+    const badFkPayload = {
+      ...dvdWithBoxset,
+      dvd_items: [{ ...movie1, boxset_id: 'unknown-boxset' }, movie2],
+    };
+    assert.throws(
+      () =>
+        parseBackupFile({
+          backup_version: 1,
+          app: 'portail-famille',
+          dvd: badFkPayload,
+        }),
+      /boxset_id/,
+    );
+    assert.throws(
+      () => validateDvdBackupPayload(badFkPayload),
+      /boxset_id/,
+    );
+
+    // 4. Restore in localStorage (replace & merge)
+    await restorePortalBackup(parsed, {
+      sections: { nutrition: false, dvd: true },
+      mode: 'replace',
+    });
+    const exportedLocal = await exportDvdDataWithWarnings();
+    assert.equal(exportedLocal.payload.dvd_boxsets.length, 1);
+    assert.equal(exportedLocal.payload.dvd_boxsets[0].id, boxsetId);
+    assert.deepEqual(
+      exportedLocal.payload.dvd_items.map((it) => it.boxset_id),
+      [boxsetId, boxsetId],
+    );
+
+    const renamedParsed = parseBackupFile({
+      backup_version: 1,
+      app: 'portail-famille',
+      dvd: {
+        ...dvdWithBoxset,
+        dvd_boxsets: [{ ...dvdWithBoxset.dvd_boxsets[0], name: 'Coffret Renommé' }],
+      },
+    });
+    await restorePortalBackup(renamedParsed, {
+      sections: { nutrition: false, dvd: true },
+      mode: 'merge',
+    });
+    const storedAfterMerge = JSON.parse(
+      window.localStorage.getItem(DVD_STORAGE_KEYS.localDb) ?? '{}',
+    ) as DvdBackupTables;
+    assert.equal(storedAfterMerge.dvd_boxsets[0].name, 'Coffret Renommé');
+
+    // 5. Restore in mock Supabase: dvd_boxsets inserted/upserted before dvd_items and deleted after dvd_items
+    const replaceMock = createFakeTransferClient({});
+    await restorePortalBackup(parsed, {
+      sections: { nutrition: false, dvd: true },
+      mode: 'replace',
+      client: replaceMock.client,
+    });
+    const deleteOrder = replaceMock.calls.deletes.map((d) => d.table);
+    const insertOrder = replaceMock.calls.inserts.map((i) => i.table);
+    assert.ok(deleteOrder.indexOf('dvd_items') < deleteOrder.indexOf('dvd_boxsets'));
+    assert.ok(insertOrder.indexOf('dvd_boxsets') < insertOrder.indexOf('dvd_items'));
+
+    const mergeMock = createFakeTransferClient({});
+    await restorePortalBackup(renamedParsed, {
+      sections: { nutrition: false, dvd: true },
+      mode: 'merge',
+      client: mergeMock.client,
+    });
+    const upsertOrder = mergeMock.calls.upserts.map((u) => u.table);
+    const boxsetUpsert = mergeMock.calls.upserts.find(
+      (u) => u.table === 'dvd_boxsets',
+    );
+    assert.equal(boxsetUpsert?.onConflict, 'id');
+    assert.ok(upsertOrder.indexOf('dvd_boxsets') < upsertOrder.indexOf('dvd_items'));
   });
 });

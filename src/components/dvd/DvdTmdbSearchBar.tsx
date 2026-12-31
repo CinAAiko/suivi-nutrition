@@ -14,12 +14,14 @@ import { DvdPoster } from './DvdPoster';
 interface DvdTmdbSearchBarProps {
   mediaType: DvdMediaType;
   tmdbId?: number | null;
+  actionLabel?: string;
   onSelectMapped: (mapped: TmdbMappedItem) => void;
 }
 
 export function DvdTmdbSearchBar({
   mediaType,
   tmdbId = null,
+  actionLabel = 'Appliquer',
   onSelectMapped,
 }: DvdTmdbSearchBarProps) {
   const isSeries = mediaType === 'series';
@@ -210,7 +212,7 @@ export function DvdTmdbSearchBar({
                         <Loader2 className="h-4 w-4 shrink-0 animate-spin text-amber-700 dark:text-[#f59e0b]" />
                       ) : (
                         <span className="shrink-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
-                          Appliquer
+                          {actionLabel}
                         </span>
                       )}
                     </button>

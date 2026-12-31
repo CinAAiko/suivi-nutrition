@@ -22,10 +22,14 @@ import {
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ToastBanner, type ToastState } from '@/components/ToastBanner';
 import {
+  createDvdBoxsetWithMovies,
   createDvdItem,
   deleteWishlistItem,
+  dvdStorageMode,
   getDvdSnapshot,
+  mergeDvdSeriesSeasons,
   toggleWishlistPurchased,
+  updateDvdItem,
   updateWishlistItem,
 } from '@/lib/dvd/dataStore';
 import {
@@ -36,18 +40,22 @@ import {
   getWishlistItemVisibility,
   wishlistItemToDvdPrefill,
 } from '@/lib/dvd/domain';
+import { isNetworkOrOfflineError } from '@/lib/dvd/offlineCache';
 import {
   DVD_STORAGE_KEYS,
   DVD_SUGGESTED_LANGUAGES,
+  type DvdBoxsetInput,
   type DvdItemInput,
   type DvdItemWithDetails,
   type DvdLocation,
   type DvdMember,
   type DvdRoom,
+  type DvdSeasonInput,
   type DvdWishlistItem,
 } from '@/lib/dvd/types';
 import { supabaseConfigError } from '@/lib/supabase';
 import { DvdAddModal } from './DvdAddModal';
+import { DvdWishlistOfflineScreen } from './DvdOfflineUi';
 import { DvdPoster } from './DvdPoster';
 import {
   PASTEL_AMBER_CLASS,
@@ -70,6 +78,7 @@ export function DvdWishlistDetailPageClient({
 
   const [loading, setLoading] = useState(true);
   const [initError, setInitError] = useState<string | null>(null);
+  const [isOffline, setIsOffline] = useState(false);
 
   const [members, setMembers] = useState<DvdMember[]>([]);
   const [rooms, setRooms] = useState<DvdRoom[]>([]);
@@ -140,11 +149,25 @@ export function DvdWishlistDetailPageClient({
       setLoading(false);
       return;
     }
+    if (
+      dvdStorageMode === 'supabase' &&
+      typeof navigator !== 'undefined' &&
+      navigator.onLine === false
+    ) {
+      setIsOffline(true);
+      setLoading(false);
+      return;
+    }
     try {
       await refreshSnapshot();
+      setIsOffline(false);
     } catch (err) {
-      console.error('[DvdWishlistDetailPageClient] init error:', err);
-      setInitError(formatReadableDvdError(err));
+      if (dvdStorageMode === 'supabase' && isNetworkOrOfflineError(err)) {
+        setIsOffline(true);
+      } else {
+        console.error('[DvdWishlistDetailPageClient] init error:', err);
+        setInitError(formatReadableDvdError(err));
+      }
     } finally {
       setLoading(false);
     }
@@ -152,6 +175,26 @@ export function DvdWishlistDetailPageClient({
 
   useEffect(() => {
     void runInit();
+  }, [runInit]);
+
+  useEffect(() => {
+    if (dvdStorageMode !== 'supabase') return;
+    if (typeof window === 'undefined') return;
+
+    const handleOffline = () => {
+      setIsOffline(true);
+    };
+    const handleOnline = () => {
+      setIsOffline(false);
+      void runInit();
+    };
+
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+    return () => {
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
+    };
   }, [runInit]);
 
   const activeMember = useMemo(
@@ -282,6 +325,38 @@ export function DvdWishlistDetailPageClient({
     setTransferOpen(false);
     router.replace('/dvd');
   };
+
+  const handleTransferConvert = async (
+    existingId: string,
+    input: DvdItemInput,
+  ) => {
+    if (!item) return;
+    await updateDvdItem(existingId, { ...input, is_exact: true });
+    await deleteWishlistItem(item.id);
+    setTransferOpen(false);
+    router.replace('/dvd');
+  };
+
+  const handleTransferMergeSeasons = async (
+    existingSeriesId: string,
+    seasons: DvdSeasonInput[],
+  ) => {
+    if (!item) return;
+    await mergeDvdSeriesSeasons(existingSeriesId, seasons);
+    await deleteWishlistItem(item.id);
+    setTransferOpen(false);
+    router.replace('/dvd');
+  };
+
+  if (isOffline) {
+    return (
+      <div className="min-h-screen bg-[var(--bg-app)] px-4 text-[var(--text-primary)]">
+        <DvdWishlistOfflineScreen
+          onBackToLibrary={() => router.push('/dvd')}
+        />
+      </div>
+    );
+  }
 
   if (loading) {
     return (
@@ -785,8 +860,15 @@ export function DvdWishlistDetailPageClient({
         prefillBannerText={`Pré-rempli depuis la wishlist (« ${item.title_fr} ») — l'article sera retiré de la wishlist à l'enregistrement.`}
         onClose={() => setTransferOpen(false)}
         onCreateItem={handleTransferCreate}
+        onConvertStreamingItem={handleTransferConvert}
+        onMergeSeriesSeasons={handleTransferMergeSeasons}
         onCreateBatch={async () => {
           // Batch creation is not used during single Wishlist transfer
+        }}
+        onCreateBoxset={async (boxset: DvdBoxsetInput, movies: DvdItemInput[]) => {
+          await createDvdBoxsetWithMovies(boxset, movies);
+          setTransferOpen(false);
+          router.replace('/dvd');
         }}
         onNotify={notify}
       />

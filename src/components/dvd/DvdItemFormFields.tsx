@@ -3,29 +3,41 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   ChevronDown,
   Film,
   Plus,
+  Search,
   Trash2,
   Tv,
+  X,
+  ZoomIn,
 } from 'lucide-react';
 import { mergeTmdbIntoItemInput } from '@/lib/dvd/batchImport';
 import {
   areOwnerListsEqual,
+  buildSeriesMergeSeasonRows,
+  formatLocationLabel,
+  normalizeSearchText,
+  rankDvdQuality,
   toggleOwnerMemberId,
   type CatalogSuggestions,
 } from '@/lib/dvd/domain';
 import {
   DVD_FORMATS,
   DVD_SUGGESTED_LANGUAGES,
+  type DvdBoxset,
   type DvdFormat,
+  type DvdItem,
   type DvdItemInput,
+  type DvdItemWithDetails,
   type DvdLocation,
   type DvdMember,
   type DvdRoom,
   type DvdSeasonInput,
 } from '@/lib/dvd/types';
 import { DvdPoster } from './DvdPoster';
+import { DvdPosterPickerModal } from './DvdPosterPickerModal';
 import { DvdTagInput } from './DvdTagInput';
 import { DvdTmdbSearchBar } from './DvdTmdbSearchBar';
 import { DvdVisualLocationPicker } from './DvdVisualLocationPicker';
@@ -47,9 +59,26 @@ interface DvdItemFormFieldsProps {
   members?: DvdMember[];
   suggestions: CatalogSuggestions;
   duplicateTitle?: string | null;
+  tmdbDuplicates?: DvdItem[];
+  existingSeriesTarget?: DvdItemWithDetails | null;
+  selectedMergeSeasonNumbers?: number[];
+  onToggleMergeSeason?: (seasonNumber: number) => void;
   mode?: 'create' | 'edit';
   defaultDetailsCollapsed?: boolean;
   datalistId?: string;
+  // Coffret (films uniquement, mode édition)
+  boxsetEnabled?: boolean;
+  onToggleBoxsetEnabled?: (next: boolean) => void;
+  boxsetName?: string;
+  onChangeBoxsetName?: (next: string) => void;
+  boxsetMovies?: DvdItemWithDetails[];
+  pendingAddedBoxsetMovieIds?: ReadonlySet<string>;
+  currentItemId?: string | null;
+  onRequestDetachBoxsetMovie?: (movie: DvdItemWithDetails) => void;
+  boxsetSearchCandidates?: DvdItemWithDetails[];
+  boxsetMap?: Map<string, DvdBoxset>;
+  onRequestAddExistingMovieToBoxset?: (movie: DvdItemWithDetails) => void;
+  isNewBoxsetDraft?: boolean;
 }
 
 function emptySeason(nextNumber: number): DvdSeasonInput {
@@ -69,14 +98,110 @@ export function DvdItemFormFields({
   members = [],
   suggestions,
   duplicateTitle = null,
+  tmdbDuplicates = [],
+  existingSeriesTarget = null,
+  selectedMergeSeasonNumbers = [],
+  onToggleMergeSeason,
   mode = 'create',
   defaultDetailsCollapsed = false,
   datalistId = 'dvd-directors-list',
+  boxsetEnabled = false,
+  onToggleBoxsetEnabled,
+  boxsetName = '',
+  onChangeBoxsetName,
+  boxsetMovies = [],
+  pendingAddedBoxsetMovieIds,
+  currentItemId = null,
+  onRequestDetachBoxsetMovie,
+  boxsetSearchCandidates = [],
+  boxsetMap,
+  onRequestAddExistingMovieToBoxset,
+  isNewBoxsetDraft = false,
 }: DvdItemFormFieldsProps) {
   const isSeries = value.media_type === 'series';
+  const [boxsetSearchQuery, setBoxsetSearchQuery] = useState('');
+  const [posterPickerOpen, setPosterPickerOpen] = useState(false);
+  const canOpenPosterPicker = Boolean(
+    (value.poster_url ?? '').trim() || value.tmdb_id,
+  );
+  const showBoxsetControls =
+    mode === 'edit' &&
+    !isSeries &&
+    value.ownership_type === 'physical' &&
+    Boolean(onToggleBoxsetEnabled);
+  const boxsetSearchResults = useMemo(() => {
+    if (!showBoxsetControls || !boxsetEnabled) return [];
+    const q = normalizeSearchText(boxsetSearchQuery);
+    const filtered = boxsetSearchCandidates.filter((cand) => {
+      if (!q) return true;
+      const haystack = normalizeSearchText(
+        [
+          cand.title_fr,
+          cand.title_original ?? '',
+          cand.year ? String(cand.year) : '',
+          cand.director ?? '',
+          cand.format,
+        ].join(' '),
+      );
+      return haystack.includes(q);
+    });
+    return filtered.slice(0, q ? 12 : 6);
+  }, [
+    showBoxsetControls,
+    boxsetEnabled,
+    boxsetSearchCandidates,
+    boxsetSearchQuery,
+  ]);
   const memberMap = useMemo(
     () => new Map(members.map((m) => [m.id, m])),
     [members],
+  );
+  const roomMap = useMemo(
+    () => new Map(rooms.map((r) => [r.id, r])),
+    [rooms],
+  );
+  const locationMap = useMemo(
+    () => new Map(locations.map((l) => [l.id, l])),
+    [locations],
+  );
+  const sortedTmdbDuplicates = useMemo(
+    () =>
+      [...tmdbDuplicates].sort(
+        (a, b) =>
+          rankDvdQuality(b) - rankDvdQuality(a) ||
+          a.title_fr.localeCompare(b.title_fr, 'fr'),
+      ),
+    [tmdbDuplicates],
+  );
+  const streamingDuplicates = useMemo(
+    () =>
+      sortedTmdbDuplicates.filter(
+        (d) => d.ownership_type === 'streaming_only',
+      ),
+    [sortedTmdbDuplicates],
+  );
+  const physicalDuplicates = useMemo(
+    () => sortedTmdbDuplicates.filter((d) => d.ownership_type === 'physical'),
+    [sortedTmdbDuplicates],
+  );
+  const showStreamingConvertBanner =
+    mode === 'create' &&
+    value.ownership_type === 'physical' &&
+    streamingDuplicates.length > 0 &&
+    physicalDuplicates.length === 0;
+  const isSeriesMergeMode =
+    mode === 'create' && isSeries && Boolean(existingSeriesTarget);
+  const mergeSeasonRows = useMemo(() => {
+    if (!isSeriesMergeMode || !existingSeriesTarget) return [];
+    return buildSeriesMergeSeasonRows(
+      existingSeriesTarget,
+      value.seasons,
+      value.ownership_type,
+    );
+  }, [isSeriesMergeMode, existingSeriesTarget, value.seasons, value.ownership_type]);
+  const selectedMergeSet = useMemo(
+    () => new Set(selectedMergeSeasonNumbers),
+    [selectedMergeSeasonNumbers],
   );
   const mainOwnerIds = value.owner_member_ids ?? [];
   const mainOwners = mainOwnerIds
@@ -225,8 +350,146 @@ export function DvdItemFormFields({
         }}
       />
 
-      {/* Avertissement doublon non bloquant */}
-      {duplicateTitle && (
+      {/* Bandeaux doublons TMDB (ou fallback titre + année) */}
+      {isSeriesMergeMode && existingSeriesTarget ? (
+        <div className="space-y-1.5 rounded-2xl border border-red-300 bg-red-50 p-3.5 text-xs text-red-900 dark:border-red-500/40 dark:bg-red-500/15 dark:text-red-100">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="font-bold">
+                Cette série existe déjà — fusionner / ajouter des saisons
+              </p>
+              <p className="text-[11px] leading-relaxed text-red-800 dark:text-red-200/90">
+                Aucun doublon ne sera créé. Coche ci-dessous les saisons
+                manquantes à ajouter à{' '}
+                <strong>« {existingSeriesTarget.title_fr} »</strong>
+                {value.ownership_type === 'physical'
+                  ? ' (ou une saison streaming existante à basculer en physique).'
+                  : '.'}{' '}
+                Les saisons cochées recevront les réglages de possession,
+                emplacement et propriétaire(s) choisis ci-dessous.
+              </p>
+            </div>
+          </div>
+        </div>
+      ) : showStreamingConvertBanner ? (
+        <div className="space-y-2 rounded-2xl border border-red-300 bg-red-50 p-3.5 text-xs text-red-900 dark:border-red-500/40 dark:bg-red-500/15 dark:text-red-100">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="font-bold">Ce titre existe déjà en streaming</p>
+              <p className="text-[11px] leading-relaxed text-red-800 dark:text-red-200/90">
+                À l&apos;enregistrement, tu pourras convertir la fiche streaming
+                existante en physique (en conservant son historique de
+                visionnage) ou ajouter cet exemplaire en doublon.
+              </p>
+            </div>
+          </div>
+          <div className="space-y-1.5 pl-6">
+            {streamingDuplicates.map((dup) => {
+              const dupOwners = dup.owner_member_ids
+                .map((id) => memberMap.get(id))
+                .filter((m): m is DvdMember => Boolean(m));
+              return (
+                <div
+                  key={dup.id}
+                  className="flex flex-wrap items-center gap-1.5 rounded-xl border border-red-200 bg-white/80 px-2.5 py-1.5 text-[11px] dark:border-red-500/30 dark:bg-black/30"
+                >
+                  <span className="inline-flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-cyan-800 dark:text-cyan-300">
+                    <Tv className="h-2.5 w-2.5 shrink-0" />
+                    Streaming{dup.source_note ? ` · ${dup.source_note}` : ''}
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
+                    {dupOwners.length > 0 ? (
+                      <>
+                        {dupOwners.map((o) => (
+                          <span
+                            key={o.id}
+                            className="h-2 w-2 shrink-0 rounded-full"
+                            style={{ backgroundColor: o.color }}
+                          />
+                        ))}
+                        <span>{dupOwners.map((o) => o.name).join(', ')}</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="h-2 w-2 shrink-0 rounded-full bg-zinc-400 dark:bg-zinc-500" />
+                        <span>Famille / Commun</span>
+                      </>
+                    )}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : sortedTmdbDuplicates.length > 0 ? (
+        <div className="space-y-2 rounded-2xl border border-red-300 bg-red-50 p-3.5 text-xs text-red-900 dark:border-red-500/40 dark:bg-red-500/15 dark:text-red-100">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
+            <p className="font-semibold">
+              {sortedTmdbDuplicates.length > 1
+                ? `${sortedTmdbDuplicates.length} exemplaires déjà présents dans la collection :`
+                : 'Un exemplaire est déjà présent dans la collection :'}
+            </p>
+          </div>
+          <div className="space-y-1.5 pl-6">
+            {sortedTmdbDuplicates.map((dup) => {
+              const dupOwners = dup.owner_member_ids
+                .map((id) => memberMap.get(id))
+                .filter((m): m is DvdMember => Boolean(m));
+              const isStreamingDup = dup.ownership_type === 'streaming_only';
+              return (
+                <div
+                  key={dup.id}
+                  className="flex flex-wrap items-center gap-1.5 rounded-xl border border-red-200 bg-white/80 px-2.5 py-1.5 text-[11px] dark:border-red-500/30 dark:bg-black/30"
+                >
+                  {isStreamingDup ? (
+                    <span className="inline-flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-cyan-800 dark:text-cyan-300">
+                      <Tv className="h-2.5 w-2.5 shrink-0" />
+                      Streaming{dup.source_note ? ` · ${dup.source_note}` : ''}
+                    </span>
+                  ) : (
+                    <span className="rounded-md border border-[var(--border-subtle)] bg-zinc-100 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-800 dark:bg-zinc-900 dark:text-zinc-200">
+                      {dup.format}
+                    </span>
+                  )}
+                  <span className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
+                    {dupOwners.length > 0 ? (
+                      <>
+                        {dupOwners.map((o) => (
+                          <span
+                            key={o.id}
+                            className="h-2 w-2 shrink-0 rounded-full"
+                            style={{ backgroundColor: o.color }}
+                          />
+                        ))}
+                        <span>{dupOwners.map((o) => o.name).join(', ')}</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="h-2 w-2 shrink-0 rounded-full bg-zinc-400 dark:bg-zinc-500" />
+                        <span>Famille / Commun</span>
+                      </>
+                    )}
+                  </span>
+                  {!isStreamingDup && (
+                    <span className="text-[var(--text-muted)]">
+                      ·{' '}
+                      {formatLocationLabel(
+                        dup.location_id,
+                        dup.shelf_level,
+                        locationMap,
+                        roomMap,
+                      )}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : duplicateTitle ? (
         <div className="flex items-start gap-2 rounded-2xl border border-[#f59e0b]/45 bg-[#f59e0b]/12 px-3 py-2.5 text-xs text-amber-800 dark:text-amber-200">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-[#f59e0b]" />
           <span>
@@ -234,7 +497,7 @@ export function DvdItemFormFields({
             quand même enregistrer si c&apos;est une autre édition.
           </span>
         </div>
-      )}
+      ) : null}
 
       {/* Carte 1 — Identité */}
       <section className="space-y-3.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
@@ -245,20 +508,62 @@ export function DvdItemFormFields({
         <div className="grid grid-cols-1 gap-4 md:grid-cols-[164px_1fr] md:items-start">
           {/* Colonne gauche : aperçu affiche 2:3 + URL compacte */}
           <div className="space-y-2">
-            <div className="mx-auto w-36 overflow-hidden rounded-xl border border-[var(--border-subtle)] md:w-full">
-              <DvdPoster
-                posterUrl={value.poster_url}
-                title={value.title_fr || 'Aperçu'}
-                mediaType={value.media_type}
-                year={value.year}
-              />
-            </div>
+            {canOpenPosterPicker ? (
+              <button
+                type="button"
+                onClick={() => setPosterPickerOpen(true)}
+                aria-label={`Agrandir ou changer l'affiche de ${value.title_fr || 'ce titre'}`}
+                title="Agrandir / changer l'affiche"
+                className={`group relative mx-auto block w-36 cursor-zoom-in overflow-hidden rounded-xl border text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#f59e0b] md:w-full ${
+                  sortedTmdbDuplicates.length > 0
+                    ? 'border-red-400/70 hover:border-red-500 dark:border-red-500/50'
+                    : 'border-[var(--border-subtle)] hover:border-[#f59e0b]/70'
+                }`}
+              >
+                <DvdPoster
+                  posterUrl={value.poster_url}
+                  title={value.title_fr || 'Aperçu'}
+                  mediaType={value.media_type}
+                  year={value.year}
+                />
+                {sortedTmdbDuplicates.length > 0 && (
+                  <span className="pointer-events-none absolute right-1.5 top-1.5 inline-flex items-center gap-1 rounded-lg border border-red-400/70 bg-red-600/95 px-1.5 py-0.5 text-[10px] font-bold text-white shadow-sm backdrop-blur-sm">
+                    <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
+                    Doublon
+                  </span>
+                )}
+                <span className="pointer-events-none absolute bottom-1.5 right-1.5 flex h-7 w-7 items-center justify-center rounded-lg border border-white/20 bg-black/70 text-white shadow-sm backdrop-blur-sm transition group-hover:bg-[#f59e0b] group-hover:text-black">
+                  <ZoomIn className="h-3.5 w-3.5" />
+                </span>
+              </button>
+            ) : (
+              <div
+                className={`relative mx-auto w-36 overflow-hidden rounded-xl border md:w-full ${
+                  sortedTmdbDuplicates.length > 0
+                    ? 'border-red-400/70 dark:border-red-500/50'
+                    : 'border-[var(--border-subtle)]'
+                }`}
+              >
+                <DvdPoster
+                  posterUrl={value.poster_url}
+                  title={value.title_fr || 'Aperçu'}
+                  mediaType={value.media_type}
+                  year={value.year}
+                />
+                {sortedTmdbDuplicates.length > 0 && (
+                  <span className="pointer-events-none absolute right-1.5 top-1.5 inline-flex items-center gap-1 rounded-lg border border-red-400/70 bg-red-600/95 px-1.5 py-0.5 text-[10px] font-bold text-white shadow-sm backdrop-blur-sm">
+                    <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
+                    Doublon
+                  </span>
+                )}
+              </div>
+            )}
             <div>
               <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                 URL de l&apos;affiche
               </label>
               <input
-                type="url"
+                type="text"
                 inputMode="url"
                 value={value.poster_url ?? ''}
                 onChange={(e) => patch({ poster_url: e.target.value || null })}
@@ -430,7 +735,13 @@ export function DvdItemFormFields({
 
         {value.ownership_type === 'physical' ? (
           <div className="space-y-3.5">
-            <div className="grid grid-cols-2 gap-2.5">
+            <div
+              className={
+                showBoxsetControls
+                  ? 'grid grid-cols-1 gap-2.5 sm:grid-cols-[150px_1fr_auto] sm:items-end'
+                  : 'grid grid-cols-2 gap-2.5'
+              }
+            >
               <div>
                 <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                   Format
@@ -462,6 +773,23 @@ export function DvdItemFormFields({
                   className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#f59e0b] focus:outline-none"
                 />
               </div>
+              {showBoxsetControls && (
+                <label
+                  className={`inline-flex h-[42px] cursor-pointer items-center justify-center gap-2 rounded-2xl border px-3 text-xs font-semibold transition ${
+                    boxsetEnabled
+                      ? 'border-[#f59e0b]/60 bg-[#f59e0b]/15 text-amber-900 dark:text-amber-200'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-zinc-700 hover:border-[var(--border-strong)] dark:text-zinc-300'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={boxsetEnabled}
+                    onChange={(e) => onToggleBoxsetEnabled?.(e.target.checked)}
+                    className="h-4 w-4 accent-[#f59e0b]"
+                  />
+                  <span>Coffret</span>
+                </label>
+              )}
             </div>
 
             <DvdVisualLocationPicker
@@ -568,8 +896,400 @@ export function DvdItemFormFields({
         )}
       </section>
 
+      {/* Carte Coffret (films uniquement, en édition quand la case est cochée) */}
+      {showBoxsetControls && boxsetEnabled && (
+        <section className="space-y-3.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+              Coffret
+            </h3>
+            <span className="rounded-full border border-[#f59e0b]/40 bg-[#f59e0b]/15 px-2.5 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-200">
+              {isNewBoxsetDraft
+                ? `Nouveau · ${boxsetMovies.length} film${boxsetMovies.length > 1 ? 's' : ''}`
+                : `${boxsetMovies.length} film${boxsetMovies.length > 1 ? 's' : ''}`}
+            </span>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+              Nom du coffret (optionnel)
+            </label>
+            <input
+              type="text"
+              value={boxsetName}
+              onChange={(e) => onChangeBoxsetName?.(e.target.value)}
+              placeholder="Ex. Trilogie Le Seigneur des Anneaux"
+              className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#f59e0b] focus:outline-none"
+            />
+          </div>
+
+          {/* Films déjà dans le coffret */}
+          <div className="space-y-2">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+              Films dans le coffret ({boxsetMovies.length})
+            </p>
+            {boxsetMovies.length <= 1 ? (
+              <p className="rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5 text-xs text-[var(--text-muted)]">
+                Ajoute au moins un autre film ci-dessous pour former un coffret.
+              </p>
+            ) : null}
+            <div className="space-y-1.5">
+              {boxsetMovies.map((movie) => {
+                const isSelf = movie.id === currentItemId;
+                const isPendingAdd = Boolean(
+                  pendingAddedBoxsetMovieIds?.has(movie.id),
+                );
+                return (
+                  <div
+                    key={movie.id}
+                    className={`flex items-center gap-2.5 rounded-xl border px-2.5 py-2 ${
+                      isPendingAdd
+                        ? 'border-emerald-300 bg-emerald-50 dark:border-emerald-500/40 dark:bg-emerald-500/15'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-surface)]'
+                    }`}
+                  >
+                    <div className="h-12 w-8 shrink-0 overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900">
+                      <DvdPoster
+                        posterUrl={movie.poster_url}
+                        title={movie.title_fr}
+                        mediaType="movie"
+                        year={movie.year}
+                        compact
+                        className="h-full w-full"
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-bold text-[var(--text-primary)]">
+                        {movie.title_fr}
+                      </p>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-[var(--text-secondary)]">
+                        <span>{movie.year ?? '—'}</span>
+                        {isSelf && (
+                          <span className="rounded-md bg-[#f59e0b]/20 px-1.5 py-0.5 font-semibold text-amber-800 dark:text-amber-200">
+                            Cette fiche
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    {!isSelf && onRequestDetachBoxsetMovie && (
+                      <button
+                        type="button"
+                        onClick={() => onRequestDetachBoxsetMovie(movie)}
+                        aria-label={`Détacher ${movie.title_fr} du coffret`}
+                        title="Détacher du coffret"
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] transition hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Ajouter un film déjà dans la collection */}
+          {onRequestAddExistingMovieToBoxset && (
+            <div className="space-y-2 border-t border-[var(--border-subtle)] pt-3">
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                Ajouter un film déjà dans la collection
+              </label>
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
+                <input
+                  type="search"
+                  value={boxsetSearchQuery}
+                  onChange={(e) => setBoxsetSearchQuery(e.target.value)}
+                  placeholder="Rechercher un film existant…"
+                  className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-2 pl-9 pr-9 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#f59e0b] focus:outline-none"
+                />
+                {boxsetSearchQuery && (
+                  <button
+                    type="button"
+                    aria-label="Effacer la recherche"
+                    onClick={() => setBoxsetSearchQuery('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+
+              {boxsetSearchResults.length === 0 ? (
+                <p className="text-xs italic text-[var(--text-muted)]">
+                  Aucun autre film trouvé.
+                </p>
+              ) : (
+                <div className="max-h-60 space-y-1.5 overflow-y-auto pr-0.5">
+                  {boxsetSearchResults.map((cand) => {
+                    const candOwners = cand.owner_member_ids
+                      .map((id) => memberMap.get(id))
+                      .filter((m): m is DvdMember => Boolean(m));
+                    const isStreamingCand =
+                      cand.ownership_type === 'streaming_only';
+                    const otherBoxset = cand.boxset_id
+                      ? (boxsetMap?.get(cand.boxset_id) ?? null)
+                      : null;
+
+                    return (
+                      <button
+                        key={cand.id}
+                        type="button"
+                        onClick={() => {
+                          onRequestAddExistingMovieToBoxset(cand);
+                          setBoxsetSearchQuery('');
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 text-left transition hover:border-[#f59e0b]/60 hover:bg-[#f59e0b]/5"
+                      >
+                        <div className="h-12 w-8 shrink-0 overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900">
+                          <DvdPoster
+                            posterUrl={cand.poster_url}
+                            title={cand.title_fr}
+                            mediaType="movie"
+                            year={cand.year}
+                            compact
+                            className="h-full w-full"
+                          />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="truncate text-xs font-bold text-[var(--text-primary)]">
+                              {cand.title_fr}
+                            </span>
+                            {cand.year && (
+                              <span className="text-[10px] text-[var(--text-secondary)]">
+                                ({cand.year})
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
+                            {isStreamingCand ? (
+                              <span className="inline-flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-1.5 py-0.5 font-semibold text-cyan-800 dark:text-cyan-300">
+                                <Tv className="h-2.5 w-2.5 shrink-0" />
+                                Streaming
+                              </span>
+                            ) : (
+                              <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-card)] px-1.5 py-0.5 font-semibold text-zinc-700 dark:text-zinc-300">
+                                {cand.format}
+                              </span>
+                            )}
+
+                            <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-0.5 font-medium text-zinc-800 dark:text-zinc-200">
+                              {candOwners.length > 0 ? (
+                                <>
+                                  {candOwners.map((owner) => (
+                                    <span
+                                      key={owner.id}
+                                      className="h-2 w-2 shrink-0 rounded-full"
+                                      style={{ backgroundColor: owner.color }}
+                                    />
+                                  ))}
+                                  <span>
+                                    {candOwners.map((o) => o.name).join(', ')}
+                                  </span>
+                                </>
+                              ) : (
+                                <>
+                                  <span className="h-2 w-2 shrink-0 rounded-full bg-zinc-400 dark:bg-zinc-500" />
+                                  <span>Famille / Commun</span>
+                                </>
+                              )}
+                            </span>
+
+                            {cand.boxset_id && (
+                              <span
+                                title={otherBoxset?.name ?? 'Autre coffret'}
+                                className="rounded-md border border-amber-400/50 bg-amber-500/15 px-1.5 py-0.5 font-semibold text-amber-800 dark:text-amber-300"
+                              >
+                                Dans un autre coffret
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <Plus className="h-4 w-4 shrink-0 text-amber-700 dark:text-[#f59e0b]" />
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Carte Saisons (uniquement si Série) */}
-      {isSeries && (
+      {isSeries && isSeriesMergeMode && existingSeriesTarget ? (
+        <section className="space-y-3 overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                Saisons ({mergeSeasonRows.length})
+              </h3>
+              <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                Les saisons manquantes sont décochées par défaut.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const nextNum =
+                  mergeSeasonRows.reduce(
+                    (acc, r) => Math.max(acc, r.season_number),
+                    0,
+                  ) + 1;
+                patch({
+                  seasons: [...value.seasons, emptySeason(nextNum)],
+                });
+              }}
+              className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#f59e0b]/40 bg-[#f59e0b]/15 px-2.5 py-1 text-[11px] font-semibold text-amber-800 dark:text-amber-200"
+            >
+              <Plus className="h-3 w-3" />
+              Ajouter
+            </button>
+          </div>
+
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-[11px] text-[var(--text-secondary)]">
+            Appliqué aux saisons cochées :{' '}
+            <strong className="text-[var(--text-primary)]">
+              {value.ownership_type === 'physical' ? 'Physique' : 'Streaming'}
+            </strong>
+            {value.ownership_type === 'physical' && (
+              <>
+                {' · '}
+                <strong className="text-[var(--text-primary)]">
+                  {formatLocationLabel(
+                    value.location_id,
+                    value.shelf_level,
+                    locationMap,
+                    roomMap,
+                  )}
+                </strong>
+              </>
+            )}
+            {' · '}
+            <strong className="text-[var(--text-primary)]">
+              {mainOwnerLabel}
+            </strong>
+          </div>
+
+          <div className="space-y-2">
+            {mergeSeasonRows.map((row) => {
+              const checked =
+                row.canSelect && selectedMergeSet.has(row.season_number);
+              const isLocked = !row.canSelect;
+              const isUpgradeable = row.status === 'existing_upgradeable';
+              const isMissing = row.status === 'missing';
+              const existingOwners = row.existingSeason
+                ? (row.existingSeason.owner_member_ids.length > 0
+                    ? row.existingSeason.owner_member_ids
+                    : existingSeriesTarget.owner_member_ids
+                  )
+                    .map((id) => memberMap.get(id))
+                    .filter((m): m is DvdMember => Boolean(m))
+                : [];
+
+              return (
+                <label
+                  key={row.season_number}
+                  className={`flex items-start gap-2.5 rounded-xl border p-2.5 transition ${
+                    isLocked
+                      ? 'cursor-not-allowed border-[var(--border-subtle)] bg-[var(--bg-surface)]/50 opacity-60'
+                      : checked
+                        ? isUpgradeable
+                          ? 'cursor-pointer border-cyan-500/60 bg-cyan-500/10'
+                          : 'cursor-pointer border-[#f59e0b]/60 bg-[#f59e0b]/12'
+                        : 'cursor-pointer border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[#f59e0b]/45'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    disabled={isLocked}
+                    checked={checked}
+                    aria-label={`Sélectionner la saison ${row.season_number}`}
+                    onChange={() => onToggleMergeSeason?.(row.season_number)}
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-[#f59e0b] disabled:cursor-not-allowed"
+                  />
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-bold text-[var(--text-primary)]">
+                        Saison {row.season_number}
+                      </span>
+                      {row.year && (
+                        <span className="text-[11px] text-[var(--text-muted)]">
+                          ({row.year})
+                        </span>
+                      )}
+                      <span className="text-[10px] text-[var(--text-secondary)]">
+                        {row.episode_count} ép.
+                      </span>
+
+                      {row.existingSeason &&
+                        (row.effectiveExistingOwnership === 'streaming_only' ? (
+                          <span className="inline-flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-cyan-800 dark:text-cyan-300">
+                            <Tv className="h-2.5 w-2.5 shrink-0" />
+                            Déjà présente · Streaming
+                          </span>
+                        ) : (
+                          <span className="rounded-md border border-[var(--border-subtle)] bg-zinc-200 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+                            Déjà présente · Physique
+                          </span>
+                        ))}
+
+                      {isMissing && (
+                        <span
+                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                            checked
+                              ? 'bg-[#f59e0b]/25 text-amber-800 dark:text-amber-200'
+                              : 'border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          {checked ? 'Sera ajoutée' : 'Manquante'}
+                        </span>
+                      )}
+
+                      {isUpgradeable && (
+                        <span
+                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                            checked
+                              ? 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-200'
+                              : 'border border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200'
+                          }`}
+                        >
+                          {checked
+                            ? 'Basculera en physique'
+                            : 'Basculer en physique ?'}
+                        </span>
+                      )}
+                    </div>
+
+                    {row.existingSeason && (
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-[var(--text-muted)]">
+                        {existingOwners.length > 0 ? (
+                          <span className="inline-flex items-center gap-1">
+                            {existingOwners.map((o) => (
+                              <span
+                                key={o.id}
+                                className="h-1.5 w-1.5 rounded-full"
+                                style={{ backgroundColor: o.color }}
+                              />
+                            ))}
+                            <span>
+                              Actuel :{' '}
+                              {existingOwners.map((o) => o.name).join(', ')}
+                            </span>
+                          </span>
+                        ) : (
+                          <span>Actuel : Famille / Commun</span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </label>
+              );
+            })}
+          </div>
+        </section>
+      ) : isSeries && (
         <section className="space-y-3 overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
@@ -883,6 +1603,16 @@ export function DvdItemFormFields({
           className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#f59e0b] focus:outline-none"
         />
       </section>
+
+      <DvdPosterPickerModal
+        isOpen={posterPickerOpen}
+        title={value.title_fr || 'Affiche'}
+        currentPosterUrl={value.poster_url}
+        tmdbId={value.tmdb_id}
+        mediaType={value.media_type === 'series' ? 'tv' : 'movie'}
+        onConfirm={(newPosterUrl) => patch({ poster_url: newPosterUrl })}
+        onClose={() => setPosterPickerOpen(false)}
+      />
     </div>
   );
 }

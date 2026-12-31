@@ -7,13 +7,20 @@ import {
   HardDrive,
   Layers,
   ListChecks,
+  Loader2,
   Menu,
   Plus,
   Settings,
   User,
+  WifiOff,
 } from 'lucide-react';
 import { dvdStorageMode } from '@/lib/dvd/dataStore';
 import type { DvdMember, DvdTab } from '@/lib/dvd/types';
+import {
+  DVD_OFFLINE_DISABLED_CLASS,
+  DVD_OFFLINE_WRITE_MESSAGE,
+  DvdOfflineBadge,
+} from './DvdOfflineUi';
 
 interface DvdSidebarProps {
   activeTab: DvdTab;
@@ -22,6 +29,10 @@ interface DvdSidebarProps {
   itemCount: number;
   outCount: number;
   poolItemCount: number;
+  isOffline?: boolean;
+  isSyncing?: boolean;
+  lastSyncedAt?: string | null;
+  onRetrySync?: () => void | Promise<unknown>;
   onOpenAdd: () => void;
   onOpenMenu: () => void;
 }
@@ -41,38 +52,53 @@ export function DvdSidebar({
   itemCount,
   outCount,
   poolItemCount,
+  isOffline = false,
+  isSyncing = false,
+  lastSyncedAt = null,
+  onRetrySync,
   onOpenAdd,
   onOpenMenu,
 }: DvdSidebarProps) {
   return (
     <aside className="hidden md:sticky md:top-0 md:flex md:h-screen md:w-64 md:shrink-0 md:flex-col md:border-r md:border-[var(--border-subtle)] md:bg-[var(--bg-card)] md:p-4 lg:w-72">
       {/* Brand + Hamburger Menu */}
-      <div className="mb-5 flex items-center gap-2.5 px-1">
-        <button
-          type="button"
-          onClick={onOpenMenu}
-          aria-label="Ouvrir le menu"
-          title="Basculer entre DVDthèque et Wishlist"
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-zinc-800 dark:text-zinc-200 transition hover:border-[#f59e0b]/60 hover:text-[var(--text-primary)]"
-        >
-          <Menu className="h-5 w-5" />
-        </button>
-        <div className="min-w-0">
-          <h1 className="truncate text-sm font-bold text-[var(--text-primary)]">
-            DVDthèque Famille
-          </h1>
-          <p className="text-[11px] text-[var(--text-secondary)]">
-            {itemCount} œuvre{itemCount > 1 ? 's' : ''}
-            {outCount > 0 ? ` · ${outCount} sortie${outCount > 1 ? 's' : ''}` : ''}
-          </p>
+      <div className="mb-5 space-y-2.5 px-1">
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onOpenMenu}
+            aria-label="Ouvrir le menu"
+            title="Basculer entre DVDthèque et Wishlist"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-zinc-800 dark:text-zinc-200 transition hover:border-[#f59e0b]/60 hover:text-[var(--text-primary)]"
+          >
+            <Menu className="h-5 w-5" />
+          </button>
+          <div className="min-w-0">
+            <h1 className="truncate text-sm font-bold text-[var(--text-primary)]">
+              DVDthèque Famille
+            </h1>
+            <p className="text-[11px] text-[var(--text-secondary)]">
+              {itemCount} œuvre{itemCount > 1 ? 's' : ''}
+              {outCount > 0 ? ` · ${outCount} sortie${outCount > 1 ? 's' : ''}` : ''}
+            </p>
+          </div>
         </div>
+        {isOffline && (
+          <DvdOfflineBadge
+            lastSyncedAt={lastSyncedAt}
+            isSyncing={isSyncing}
+            onRetrySync={onRetrySync}
+          />
+        )}
       </div>
 
       {/* Bouton + Ajouter */}
       <button
         type="button"
+        disabled={isOffline}
+        title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
         onClick={onOpenAdd}
-        className="mb-5 flex w-full items-center justify-center gap-2 rounded-2xl bg-[#f59e0b] py-2.5 text-sm font-bold text-black shadow-lg shadow-amber-500/20 transition active:scale-[0.98] hover:bg-amber-400"
+        className={`mb-5 flex w-full items-center justify-center gap-2 rounded-2xl bg-[#f59e0b] py-2.5 text-sm font-bold text-black shadow-lg shadow-amber-500/20 transition active:scale-[0.98] hover:bg-amber-400 ${DVD_OFFLINE_DISABLED_CLASS}`}
       >
         <Plus className="h-4 w-4" strokeWidth={2.5} />
         Ajouter
@@ -146,10 +172,25 @@ export function DvdSidebar({
       <div className="mt-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-2.5">
         <div className="flex items-center gap-2 text-[11px] font-medium">
           {dvdStorageMode === 'supabase' ? (
-            <>
-              <Database className="h-3.5 w-3.5 shrink-0 text-amber-700 dark:text-[#f59e0b]" />
-              <span className="truncate text-amber-700 dark:text-[#f59e0b]">Supabase connecté</span>
-            </>
+            isOffline ? (
+              <>
+                <WifiOff className="h-3.5 w-3.5 shrink-0 text-amber-700 dark:text-amber-400" />
+                <span className="truncate text-amber-700 dark:text-amber-400">
+                  Hors ligne (cache local)
+                </span>
+              </>
+            ) : (
+              <>
+                <Database className="h-3.5 w-3.5 shrink-0 text-amber-700 dark:text-[#f59e0b]" />
+                <span className="truncate text-amber-700 dark:text-[#f59e0b]">Supabase connecté</span>
+                {isSyncing && (
+                  <Loader2
+                    aria-label="Synchronisation en cours"
+                    className="ml-auto h-3 w-3 shrink-0 animate-spin text-[var(--text-muted)]"
+                  />
+                )}
+              </>
+            )
           ) : (
             <>
               <HardDrive className="h-3.5 w-3.5 shrink-0 text-amber-700 dark:text-amber-400" />

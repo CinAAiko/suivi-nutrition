@@ -62,7 +62,10 @@ import {
   type DvdWishlistPriority,
   type DvdWishlistSortOption,
 } from '@/lib/dvd/types';
+import { DvdBatchPosterThumbnail } from './DvdBatchPosterThumbnail';
+import { DvdPosterPickerModal } from './DvdPosterPickerModal';
 import { DvdPoster } from './DvdPoster';
+import { DvdWishlistOfflineScreen } from './DvdOfflineUi';
 import {
   PASTEL_AMBER_CLASS,
   WishlistFormFields,
@@ -81,6 +84,7 @@ interface DvdWishlistViewProps {
   members: DvdMember[];
   activeMember: DvdMember | null;
   suggestions: CatalogSuggestions;
+  isOffline?: boolean;
   onAddWishlistItem: (input: DvdWishlistInput) => Promise<void>;
   onUpdateWishlistItem: (
     id: string,
@@ -99,6 +103,7 @@ export function DvdWishlistView({
   members,
   activeMember,
   suggestions,
+  isOffline = false,
   onAddWishlistItem,
   onUpdateWishlistItem,
   onDeleteWishlistItem,
@@ -155,6 +160,7 @@ export function DvdWishlistView({
   const [switchingCandidateKey, setSwitchingCandidateKey] = useState<
     string | null
   >(null);
+  const [posterPickerKey, setPosterPickerKey] = useState<string | null>(null);
   const tmdbAbortRef = useRef<AbortController | null>(null);
 
   // Batch edit sub-modal state
@@ -267,6 +273,7 @@ export function DvdWishlistView({
 
   const closeModal = () => {
     abortTmdbEnrichment();
+    setPosterPickerKey(null);
     setOpenCandidateKey(null);
     setSinglePickerOpen(false);
     setEditingBatchKey(null);
@@ -277,6 +284,7 @@ export function DvdWishlistView({
 
   const openAddModal = () => {
     abortTmdbEnrichment();
+    setPosterPickerKey(null);
     setEditingItem(null);
     setModalMode('manual');
     setForm(emptyWishlistForm(activeMember?.id ?? null));
@@ -302,6 +310,7 @@ export function DvdWishlistView({
 
   const openEditModal = (item: DvdWishlistItem) => {
     abortTmdbEnrichment();
+    setPosterPickerKey(null);
     setEditingItem(item);
     setModalMode('manual');
     setForm(itemToWishlistForm(item));
@@ -597,6 +606,30 @@ export function DvdWishlistView({
     setInitialBatchEditForm(null);
     setEditingBatchForm(null);
   };
+
+  const handleBatchPosterClick = (draft: DvdWishlistBatchDraft) => {
+    setPosterPickerKey(draft.key);
+  };
+
+  const handleConfirmPickedPoster = (newPosterUrl: string) => {
+    if (!posterPickerKey) return;
+    setBatchDrafts((prev) =>
+      prev.map((row) =>
+        row.key === posterPickerKey
+          ? {
+              ...row,
+              data: { ...row.data, poster_url: newPosterUrl },
+              hasCustomMetadata: true,
+            }
+          : row,
+      ),
+    );
+  };
+
+  const activePosterDraft = useMemo(() => {
+    if (!posterPickerKey) return null;
+    return batchDrafts.find((d) => d.key === posterPickerKey) ?? null;
+  }, [posterPickerKey, batchDrafts]);
 
   const handlePasteFromClipboard = async () => {
     try {
@@ -1062,6 +1095,14 @@ export function DvdWishlistView({
       </div>
     );
   };
+
+  if (isOffline) {
+    return (
+      <DvdWishlistOfflineScreen
+        onBackToLibrary={() => router.push('/dvd')}
+      />
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -1669,7 +1710,7 @@ export function DvdWishlistView({
                                   : 'border-[var(--border-subtle)] bg-[var(--bg-card)] opacity-75'
                               }`}
                             >
-                              <div className="flex items-start gap-2.5">
+                              <div className="flex items-center gap-2.5">
                                 <input
                                   type="checkbox"
                                   checked={draft.selected}
@@ -1686,7 +1727,18 @@ export function DvdWishlistView({
                                       ),
                                     )
                                   }
-                                  className="mt-1 h-4 w-4 shrink-0 accent-[#f59e0b]"
+                                  className="h-4 w-4 shrink-0 cursor-pointer accent-[#f59e0b]"
+                                />
+
+                                <DvdBatchPosterThumbnail
+                                  posterUrl={draft.data.poster_url}
+                                  title={draft.data.title_fr}
+                                  mediaType={draft.data.media_type}
+                                  loading={draft.tmdbStatus === 'loading'}
+                                  allowEmptyClick={Boolean(draft.data.tmdb_id)}
+                                  onPosterClick={() =>
+                                    handleBatchPosterClick(draft)
+                                  }
                                 />
 
                                 <div className="min-w-0 flex-1">
@@ -1732,15 +1784,10 @@ export function DvdWishlistView({
                                         Erreur
                                       </span>
                                     )}
-                                    {draft.data.poster_url && (
-                                      <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-700 dark:text-emerald-300">
-                                        Affiche
-                                      </span>
-                                    )}
                                   </div>
 
                                   {draft.data.director && (
-                                    <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                                    <p className="mt-0.5 line-clamp-1 text-[11px] text-[var(--text-secondary)]">
                                       {draft.data.director}
                                     </p>
                                   )}
@@ -2049,6 +2096,18 @@ export function DvdWishlistView({
           setPendingDelete(null);
           void onDeleteWishlistItem(id);
         }}
+      />
+
+      <DvdPosterPickerModal
+        isOpen={Boolean(posterPickerKey && activePosterDraft)}
+        title={activePosterDraft?.data.title_fr || 'Affiche'}
+        currentPosterUrl={activePosterDraft?.data.poster_url}
+        tmdbId={activePosterDraft?.data.tmdb_id}
+        mediaType={
+          activePosterDraft?.data.media_type === 'series' ? 'tv' : 'movie'
+        }
+        onConfirm={handleConfirmPickedPoster}
+        onClose={() => setPosterPickerKey(null)}
       />
     </div>
   );

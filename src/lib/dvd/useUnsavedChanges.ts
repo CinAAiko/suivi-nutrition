@@ -4,15 +4,31 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { DvdItemInput } from './types';
 import { isDvdItemFormDirty } from './unsavedChanges';
 
-interface UseUnsavedChangesOptions<T = DvdItemInput> {
+interface BaseUseUnsavedChangesOptions<T> {
   open: boolean;
   initialValue: T | null;
   currentValue: T | null;
   forceDirty?: boolean;
   escapeEnabled?: boolean;
-  isDirtyCheck?: (current: T | null, initial: T | null) => boolean;
   onClose: () => void;
 }
+
+interface UseUnsavedChangesOptionsWithCheck<T>
+  extends BaseUseUnsavedChangesOptions<T> {
+  isDirtyCheck: (current: T | null, initial: T | null) => boolean;
+}
+
+interface UseUnsavedChangesOptionsDefault
+  extends BaseUseUnsavedChangesOptions<DvdItemInput> {
+  isDirtyCheck?: (
+    current: DvdItemInput | null,
+    initial: DvdItemInput | null,
+  ) => boolean;
+}
+
+type UseUnsavedChangesOptions<T = DvdItemInput> =
+  | UseUnsavedChangesOptionsDefault
+  | UseUnsavedChangesOptionsWithCheck<T>;
 
 export interface UnsavedChangesGuard {
   isDirty: boolean;
@@ -22,6 +38,12 @@ export interface UnsavedChangesGuard {
   confirmDiscard: () => void;
 }
 
+export function useUnsavedChanges(
+  options: UseUnsavedChangesOptionsDefault,
+): UnsavedChangesGuard;
+export function useUnsavedChanges<T>(
+  options: UseUnsavedChangesOptionsWithCheck<T>,
+): UnsavedChangesGuard;
 export function useUnsavedChanges<T = DvdItemInput>({
   open,
   initialValue,
@@ -37,7 +59,10 @@ export function useUnsavedChanges<T = DvdItemInput>({
     if (!open) return false;
     if (forceDirty) return true;
     if (isDirtyCheck) {
-      return isDirtyCheck(currentValue, initialValue);
+      return (isDirtyCheck as (c: unknown, i: unknown) => boolean)(
+        currentValue,
+        initialValue,
+      );
     }
     return isDvdItemFormDirty(
       currentValue as unknown as DvdItemInput | null,

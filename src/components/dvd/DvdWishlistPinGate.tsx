@@ -4,9 +4,11 @@ import { useEffect, useState } from 'react';
 import { ArrowLeft, Lock, ShieldAlert, Unlock } from 'lucide-react';
 import { getWishlistSessionKey } from '@/lib/dvd/domain';
 import type { DvdMember } from '@/lib/dvd/types';
+import { DvdWishlistOfflineScreen } from './DvdOfflineUi';
 
 interface DvdWishlistPinGateProps {
   activeMember: DvdMember | null;
+  isOffline?: boolean;
   onBackToLibrary: () => void;
   onOpenSettings: () => void;
   children: React.ReactNode;
@@ -34,6 +36,7 @@ function writeSessionUnlocked(memberId: string): void {
 
 export function DvdWishlistPinGate({
   activeMember,
+  isOffline = false,
   onBackToLibrary,
   onOpenSettings,
   children,
@@ -60,6 +63,10 @@ export function DvdWishlistPinGate({
       setUnlockedForMemberId(null);
     }
   }, [memberId, requiredPin]);
+
+  if (isOffline) {
+    return <DvdWishlistOfflineScreen onBackToLibrary={onBackToLibrary} />;
+  }
 
   if (!activeMember) {
     return (

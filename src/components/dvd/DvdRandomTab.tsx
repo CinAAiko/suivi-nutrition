@@ -20,6 +20,7 @@ import {
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import {
   buildFamilyPoolSummary,
+  deduplicateDvdItemsByTmdbBestQuality,
   filterRandomCandidates,
   formatDuration,
   formatLocationLabel,
@@ -40,6 +41,11 @@ import {
   type DvdRoom,
 } from '@/lib/dvd/types';
 import { DvdPoster } from './DvdPoster';
+import {
+  DVD_OFFLINE_DISABLED_CLASS,
+  DVD_OFFLINE_WRITE_MESSAGE,
+  DvdOfflineNoticeBanner,
+} from './DvdOfflineUi';
 
 interface DvdRandomTabProps {
   items: DvdItemWithDetails[];
@@ -49,6 +55,7 @@ interface DvdRandomTabProps {
   activeMember: DvdMember | null;
   randomPool: DvdRandomPoolEntry[];
   suggestions: CatalogSuggestions;
+  isOffline?: boolean;
   onAddToPool: (itemId: string) => Promise<void>;
   onRemoveFromPool: (itemId: string) => Promise<void>;
   onClearMemberPool: () => Promise<void>;
@@ -65,6 +72,7 @@ export function DvdRandomTab({
   activeMember,
   randomPool,
   suggestions,
+  isOffline = false,
   onAddToPool,
   onRemoveFromPool,
   onClearMemberPool,
@@ -124,18 +132,34 @@ export function DvdRandomTab({
     return set;
   }, [randomPool, activeMember]);
 
+  const activeMemberPooledTmdbIds = useMemo(() => {
+    const set = new Set<number>();
+    if (activeMemberPoolItemIds.size === 0) return set;
+    for (const it of items) {
+      if (activeMemberPoolItemIds.has(it.id) && it.tmdb_id !== null && it.tmdb_id > 0) {
+        set.add(Math.round(it.tmdb_id));
+      }
+    }
+    return set;
+  }, [items, activeMemberPoolItemIds]);
+
   const poolSearchResults = useMemo(() => {
     const q = normalizeSearchText(poolQuery);
     if (!q) return [];
-    return items
+    const matches = items
       .filter((it) => !activeMemberPoolItemIds.has(it.id))
+      .filter(
+        (it) =>
+          it.tmdb_id === null ||
+          !activeMemberPooledTmdbIds.has(Math.round(it.tmdb_id)),
+      )
       .filter((it) =>
         normalizeSearchText(
           `${it.title_fr} ${it.title_original ?? ''} ${it.director ?? ''}`,
         ).includes(q),
-      )
-      .slice(0, 6);
-  }, [items, poolQuery, activeMemberPoolItemIds]);
+      );
+    return deduplicateDvdItemsByTmdbBestQuality(matches).slice(0, 6);
+  }, [items, poolQuery, activeMemberPoolItemIds, activeMemberPooledTmdbIds]);
 
   const pickedItem = useMemo(
     () => items.find((it) => it.id === pickedItemId) ?? null,
@@ -180,6 +204,8 @@ export function DvdRandomTab({
 
   return (
     <div className="mx-auto max-w-3xl space-y-4">
+      {isOffline && <DvdOfflineNoticeBanner />}
+
       {/* Sélecteur de mode */}
       <div className="grid grid-cols-2 gap-1.5 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-1.5">
         <button
@@ -460,10 +486,12 @@ export function DvdRandomTab({
                 <input
                   type="search"
                   inputMode="search"
+                  disabled={isOffline}
+                  title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                   value={poolQuery}
                   onChange={(e) => setPoolQuery(e.target.value)}
                   placeholder={`Ajouter un titre pour ${activeMember.name}…`}
-                  className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-2.5 pl-9 pr-9 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#f59e0b] focus:outline-none"
+                  className={`w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-2.5 pl-9 pr-9 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#f59e0b] focus:outline-none ${DVD_OFFLINE_DISABLED_CLASS}`}
                 />
                 {poolQuery && (
                   <button
@@ -477,13 +505,14 @@ export function DvdRandomTab({
                 )}
               </div>
 
-              {poolSearchResults.length > 0 && (
+              {poolSearchResults.length > 0 && !isOffline && (
                 <div className="space-y-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
                   {poolSearchResults.map((it) => (
                     <button
                       key={it.id}
                       type="button"
-                      disabled={busy}
+                      disabled={busy || isOffline}
+                      title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                       onClick={async () => {
                         setBusy(true);
                         try {
@@ -493,7 +522,7 @@ export function DvdRandomTab({
                           setBusy(false);
                         }
                       }}
-                      className="flex w-full items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-2 text-left text-xs text-zinc-800 dark:text-zinc-200 hover:border-[#f59e0b]/50"
+                      className={`flex w-full items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-2 text-left text-xs text-zinc-800 dark:text-zinc-200 hover:border-[#f59e0b]/50 ${DVD_OFFLINE_DISABLED_CLASS}`}
                     >
                       <span className="truncate font-medium">
                         {it.title_fr}
@@ -557,96 +586,113 @@ export function DvdRandomTab({
             </div>
           ) : (
             <div className="space-y-2">
-              {poolSummary.entries.map(({ item, memberIds, weight }) => {
-                const isMine = Boolean(
-                  activeMember && memberIds.includes(activeMember.id),
-                );
-                return (
-                  <div
-                    key={item.id}
-                    className="flex items-center gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5"
-                  >
-                    <Link
-                      href={`/dvd/${encodeURIComponent(item.id)}`}
-                      className="w-11 shrink-0 overflow-hidden rounded-xl border border-[var(--border-subtle)]"
+              {poolSummary.entries.map(
+                ({ item, memberIds, weight, pooledItemIds }) => {
+                  const isMine = Boolean(
+                    activeMember && memberIds.includes(activeMember.id),
+                  );
+                  const formatLabel =
+                    item.ownership_type === 'streaming_only'
+                      ? `Streaming${item.source_note ? ` · ${item.source_note}` : ''}`
+                      : item.format;
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex items-center gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5"
                     >
-                      <DvdPoster
-                        posterUrl={item.poster_url}
-                        title={item.title_fr}
-                        mediaType={item.media_type}
-                        year={item.year}
-                        compact
-                      />
-                    </Link>
-
-                    <div className="min-w-0 flex-1">
                       <Link
                         href={`/dvd/${encodeURIComponent(item.id)}`}
-                        className="flex max-w-full items-center gap-1.5 text-left"
+                        className="w-11 shrink-0 overflow-hidden rounded-xl border border-[var(--border-subtle)]"
                       >
-                        <span className="truncate text-xs font-bold text-[var(--text-primary)] hover:text-amber-800 dark:text-amber-200">
-                          {item.title_fr}
-                        </span>
-                        {drawMode === 'weighted' && weight > 1 && (
-                          <span className="shrink-0 rounded-full bg-[#f59e0b]/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-[#f59e0b]">
-                            ×{weight}
-                          </span>
-                        )}
+                        <DvdPoster
+                          posterUrl={item.poster_url}
+                          title={item.title_fr}
+                          mediaType={item.media_type}
+                          year={item.year}
+                          compact
+                        />
                       </Link>
-                      <p className="text-[10px] text-[var(--text-muted)]">
-                        {[
-                          item.media_type === 'series' ? 'Série' : 'Film',
-                          item.year,
-                          formatDuration(item.duration_min),
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </p>
-                      <div className="mt-1.5 flex flex-wrap gap-1">
-                        {memberIds.map((mId) => {
-                          const m = memberMap.get(mId);
-                          if (!m) return null;
-                          return (
-                            <span
-                              key={mId}
-                              className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-0.5 text-[10px] font-medium text-zinc-800 dark:text-zinc-200"
-                            >
-                              <span
-                                className="h-2 w-2 rounded-full"
-                                style={{ backgroundColor: m.color }}
-                              />
-                              {m.name}
-                            </span>
-                          );
-                        })}
-                      </div>
-                    </div>
 
-                    {activeMember && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={async () => {
-                          setBusy(true);
-                          try {
-                            if (isMine) await onRemoveFromPool(item.id);
-                            else await onAddToPool(item.id);
-                          } finally {
-                            setBusy(false);
-                          }
-                        }}
-                        className={`shrink-0 rounded-xl border px-2.5 py-1.5 text-[10px] font-bold transition ${
-                          isMine
-                            ? 'border-red-500/35 bg-red-500/10 text-red-700 dark:text-red-300 hover:bg-red-500/20'
-                            : 'border-[#f59e0b]/45 bg-[#f59e0b]/15 text-amber-800 dark:text-amber-200 hover:bg-[#f59e0b]/25'
-                        }`}
-                      >
-                        {isMine ? 'Retirer' : '+ Moi'}
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
+                      <div className="min-w-0 flex-1">
+                        <Link
+                          href={`/dvd/${encodeURIComponent(item.id)}`}
+                          className="flex max-w-full items-center gap-1.5 text-left"
+                        >
+                          <span className="truncate text-xs font-bold text-[var(--text-primary)] hover:text-amber-800 dark:text-amber-200">
+                            {item.title_fr}
+                          </span>
+                          {drawMode === 'weighted' && weight > 1 && (
+                            <span className="shrink-0 rounded-full bg-[#f59e0b]/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-[#f59e0b]">
+                              ×{weight}
+                            </span>
+                          )}
+                        </Link>
+                        <p className="text-[10px] text-[var(--text-muted)]">
+                          {[
+                            item.media_type === 'series' ? 'Série' : 'Film',
+                            item.year,
+                            formatDuration(item.duration_min),
+                            formatLabel,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </p>
+                        <div className="mt-1.5 flex flex-wrap gap-1">
+                          {memberIds.map((mId) => {
+                            const m = memberMap.get(mId);
+                            if (!m) return null;
+                            return (
+                              <span
+                                key={mId}
+                                className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-0.5 text-[10px] font-medium text-zinc-800 dark:text-zinc-200"
+                              >
+                                <span
+                                  className="h-2 w-2 rounded-full"
+                                  style={{ backgroundColor: m.color }}
+                                />
+                                {m.name}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {activeMember && (
+                        <button
+                          type="button"
+                          disabled={busy || isOffline}
+                          title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
+                          onClick={async () => {
+                            if (isOffline) return;
+                            setBusy(true);
+                            try {
+                              if (isMine) {
+                                const myPooledIds = pooledItemIds.filter((id) =>
+                                  activeMemberPoolItemIds.has(id),
+                                );
+                                for (const pooledId of myPooledIds) {
+                                  await onRemoveFromPool(pooledId);
+                                }
+                              } else {
+                                await onAddToPool(item.id);
+                              }
+                            } finally {
+                              setBusy(false);
+                            }
+                          }}
+                          className={`shrink-0 rounded-xl border px-2.5 py-1.5 text-[10px] font-bold transition ${DVD_OFFLINE_DISABLED_CLASS} ${
+                            isMine
+                              ? 'border-red-500/35 bg-red-500/10 text-red-700 dark:text-red-300 hover:bg-red-500/20'
+                              : 'border-[#f59e0b]/45 bg-[#f59e0b]/15 text-amber-800 dark:text-amber-200 hover:bg-[#f59e0b]/25'
+                          }`}
+                        >
+                          {isMine ? 'Retirer' : '+ Moi'}
+                        </button>
+                      )}
+                    </div>
+                  );
+                },
+              )}
             </div>
           )}
 
@@ -665,7 +711,10 @@ export function DvdRandomTab({
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                disabled={!activeMember || activeMemberCount === 0 || busy}
+                disabled={
+                  !activeMember || activeMemberCount === 0 || busy || isOffline
+                }
+                title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                 onClick={async () => {
                   setBusy(true);
                   try {
@@ -675,16 +724,17 @@ export function DvdRandomTab({
                     setBusy(false);
                   }
                 }}
-                className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 py-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300 disabled:opacity-40"
+                className={`inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 py-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300 ${DVD_OFFLINE_DISABLED_CLASS}`}
               >
                 <X className="h-3.5 w-3.5" />
                 Vider ma sélection
               </button>
               <button
                 type="button"
-                disabled={poolSummary.entries.length === 0 || busy}
+                disabled={poolSummary.entries.length === 0 || busy || isOffline}
+                title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                 onClick={() => setConfirmClearAll(true)}
-                className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-red-500/35 bg-red-500/10 py-2 text-xs font-semibold text-red-700 dark:text-red-300 disabled:opacity-40"
+                className={`inline-flex items-center justify-center gap-1.5 rounded-2xl border border-red-500/35 bg-red-500/10 py-2 text-xs font-semibold text-red-700 dark:text-red-300 ${DVD_OFFLINE_DISABLED_CLASS}`}
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 Tout vider
@@ -832,7 +882,8 @@ export function DvdRandomTab({
             <div className="mt-2 grid grid-cols-2 gap-2">
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || isOffline}
+                title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                 onClick={async () => {
                   setBusy(true);
                   try {
@@ -841,15 +892,17 @@ export function DvdRandomTab({
                     setBusy(false);
                   }
                 }}
-                className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#10b981]/45 bg-[#10b981]/15 py-2 text-xs font-semibold text-emerald-700 dark:text-[#6ee7b7] disabled:opacity-40"
+                className={`inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#10b981]/45 bg-[#10b981]/15 py-2 text-xs font-semibold text-emerald-700 dark:text-[#6ee7b7] ${DVD_OFFLINE_DISABLED_CLASS}`}
               >
                 <Check className="h-3.5 w-3.5" />
                 Vu ({activeMember.name})
               </button>
               <button
                 type="button"
+                disabled={isOffline}
+                title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                 onClick={() => onOpenLogWatchModal(pickedItem)}
-                className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#f59e0b]/45 bg-[#f59e0b]/15 py-2 text-xs font-semibold text-amber-800 dark:text-amber-200"
+                className={`inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#f59e0b]/45 bg-[#f59e0b]/15 py-2 text-xs font-semibold text-amber-800 dark:text-amber-200 ${DVD_OFFLINE_DISABLED_CLASS}`}
               >
                 <Eye className="h-3.5 w-3.5" />
                 Noter / séance

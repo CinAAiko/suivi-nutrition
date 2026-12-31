@@ -1,11 +1,17 @@
 import { generateClientId } from '@/lib/nutrition';
 import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase';
-import { fetchAllRows, insertInChunks } from '@/lib/supabaseTransfer';
+import {
+  fetchAllRows,
+  insertInChunks,
+  type TransferClientLike,
+} from '@/lib/supabaseTransfer';
 import { normalizeOwnerMemberIds } from './domain';
 import {
   DVD_FORMATS,
   DVD_STORAGE_KEYS,
   type DvdBackupPayload,
+  type DvdBoxset,
+  type DvdBoxsetInput,
   type DvdFormat,
   type DvdItem,
   type DvdItemInput,
@@ -62,6 +68,26 @@ export function isMissingTableError(err: unknown, tableName?: string): boolean {
   return msg.includes(target) || details.includes(target) || isMissingCode;
 }
 
+export function isMissingColumnError(
+  err: unknown,
+  columnName?: string,
+): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as Record<string, unknown>;
+  const code = typeof e.code === 'string' ? e.code : '';
+  const msg = typeof e.message === 'string' ? e.message.toLowerCase() : '';
+  const details = typeof e.details === 'string' ? e.details.toLowerCase() : '';
+  const isMissingCode = code === '42703' || code === 'PGRST204';
+  const isMissingMsg =
+    (msg.includes('column') && msg.includes('does not exist')) ||
+    msg.includes('could not find the') ||
+    (details.includes('column') && details.includes('does not exist'));
+  if (!isMissingCode && !isMissingMsg) return false;
+  if (!columnName) return true;
+  const target = columnName.toLowerCase();
+  return msg.includes(target) || details.includes(target) || isMissingCode;
+}
+
 export function formatSupabaseError(table: string, err: unknown): Error {
   if (err instanceof Error && err.message) {
     return err;
@@ -109,6 +135,7 @@ interface DvdLocalDb {
   dvd_members: DvdMember[];
   dvd_rooms: DvdRoom[];
   dvd_locations: DvdLocation[];
+  dvd_boxsets: DvdBoxset[];
   dvd_items: DvdItem[];
   dvd_seasons: DvdSeason[];
   dvd_watches: DvdWatch[];
@@ -147,6 +174,7 @@ function createInitialLocalDb(): DvdLocalDb {
     })),
     dvd_rooms: [],
     dvd_locations: [],
+    dvd_boxsets: [],
     dvd_items: [],
     dvd_seasons: [],
     dvd_watches: [],
@@ -188,6 +216,11 @@ function readLocalDb(): DvdLocalDb {
         : [],
       dvd_locations: Array.isArray(parsed.dvd_locations)
         ? parsed.dvd_locations.map((l) => normalizeLocation(l as unknown as Record<string, unknown>))
+        : [],
+      dvd_boxsets: Array.isArray(parsed.dvd_boxsets)
+        ? parsed.dvd_boxsets.map((b) =>
+            normalizeBoxset(b as unknown as Record<string, unknown>),
+          )
         : [],
       dvd_items: Array.isArray(parsed.dvd_items)
         ? parsed.dvd_items.map((it) => normalizeItem(it as unknown as Record<string, unknown>))
@@ -279,6 +312,13 @@ function normalizePresence(value: unknown): DvdPresenceStatus {
 
 function normalizeNullablePresence(value: unknown): DvdPresenceStatus | null {
   if (value === 'on_shelf' || value === 'loaned' || value === 'missing') {
+    return value;
+  }
+  return null;
+}
+
+function normalizeNullableOwnership(value: unknown): DvdOwnershipType | null {
+  if (value === 'physical' || value === 'streaming_only') {
     return value;
   }
   return null;
@@ -388,6 +428,27 @@ function normalizeLocation(row: Record<string, unknown>): DvdLocation {
   };
 }
 
+function normalizeBoxset(row: Record<string, unknown>): DvdBoxset {
+  const formatVal =
+    typeof row.format === 'string' && row.format.trim()
+      ? normalizeFormat(row.format)
+      : null;
+  const shelfLvl = normalizeNullableInt(row.shelf_level);
+  const locationId = normalizeNullableString(row.location_id);
+  return {
+    id: String(row.id),
+    name: normalizeNullableString(row.name),
+    format: formatVal,
+    barcode: normalizeNullableString(row.barcode),
+    location_id: locationId,
+    shelf_level: locationId && shelfLvl !== null && shelfLvl >= 1 ? shelfLvl : null,
+    owner_member_ids: normalizeOwnerMemberIds(row.owner_member_ids),
+    note: normalizeNullableString(row.note),
+    created_at:
+      typeof row.created_at === 'string' ? row.created_at : new Date().toISOString(),
+  };
+}
+
 function normalizeItem(row: Record<string, unknown>): DvdItem {
   const ownership = row.ownership_type === 'streaming_only' ? 'streaming_only' : 'physical';
   const presence = normalizePresence(row.presence_status);
@@ -413,6 +474,8 @@ function normalizeItem(row: Record<string, unknown>): DvdItem {
     poster_url: normalizeNullableString(row.poster_url),
     tmdb_id: normalizeNullableInt(row.tmdb_id),
     barcode: normalizeNullableString(row.barcode),
+    boxset_id:
+      row.media_type === 'series' ? null : normalizeNullableString(row.boxset_id),
     location_id:
       ownership === 'physical' ? normalizeNullableString(row.location_id) : null,
     shelf_level:
@@ -455,6 +518,7 @@ function normalizeSeason(row: Record<string, unknown>): DvdSeason {
     episode_count: Math.max(1, normalizeNullableInt(row.episode_count) ?? 1),
     year: normalizeNullableInt(row.year),
     poster_url: normalizeNullableString(row.poster_url),
+    ownership_type: normalizeNullableOwnership(row.ownership_type),
     location_id: normalizeNullableString(row.location_id),
     shelf_level: (() => {
       const lvl = normalizeNullableInt(row.shelf_level);
@@ -651,6 +715,10 @@ function sanitizeItemInputForDb(input: DvdItemInput) {
     poster_url: normalizeNullableString(input.poster_url),
     tmdb_id: normalizeNullableInt(input.tmdb_id),
     barcode: normalizeNullableString(input.barcode),
+    boxset_id:
+      input.media_type === 'movie' && input.boxset_id !== undefined
+        ? normalizeNullableString(input.boxset_id)
+        : null,
     location_id: isPhysical ? normalizeNullableString(input.location_id) : null,
     shelf_level:
       isPhysical && input.location_id && input.shelf_level && input.shelf_level >= 1
@@ -682,6 +750,10 @@ function sanitizeSeasonInputs(seasons: DvdSeasonInput[]): DvdSeasonInput[] {
       episode_count: Math.max(1, Math.round(s.episode_count || 1)),
       year: normalizeNullableInt(s.year),
       poster_url: normalizeNullableString(s.poster_url),
+      ownership_type:
+        s.ownership_type === undefined
+          ? undefined
+          : normalizeNullableOwnership(s.ownership_type),
       location_id: normalizeNullableString(s.location_id),
       shelf_level:
         s.shelf_level !== undefined && s.shelf_level !== null && s.shelf_level >= 1
@@ -720,6 +792,9 @@ export async function getDvdSnapshot(): Promise<DvdSnapshot> {
           ? a.sort_order - b.sort_order
           : a.name.localeCompare(b.name, 'fr'),
       ),
+      boxsets: [...db.dvd_boxsets].sort((a, b) =>
+        a.created_at.localeCompare(b.created_at),
+      ),
       items: hydrateItems(db.dvd_items, db.dvd_seasons, db.dvd_watches),
       randomPool: [...db.dvd_random_pool],
       tempLists: hydrateTempLists(
@@ -738,6 +813,7 @@ export async function getDvdSnapshot(): Promise<DvdSnapshot> {
     membersRes,
     roomsRes,
     locationsRes,
+    boxsetsRes,
     itemsRes,
     seasonsRes,
     watchesRes,
@@ -760,6 +836,7 @@ export async function getDvdSnapshot(): Promise<DvdSnapshot> {
       .select('*')
       .order('sort_order', { ascending: true })
       .order('name', { ascending: true }),
+    sb.from('dvd_boxsets').select('*').order('created_at', { ascending: true }),
     sb.from('dvd_items').select('*').order('title_fr', { ascending: true }),
     sb.from('dvd_seasons').select('*').order('season_number', { ascending: true }),
     sb.from('dvd_watches').select('*').order('created_at', { ascending: true }),
@@ -802,6 +879,20 @@ export async function getDvdSnapshot(): Promise<DvdSnapshot> {
   } else {
     rooms = (roomsRes.data ?? []).map((r) =>
       normalizeRoom(r as Record<string, unknown>),
+    );
+  }
+
+  let boxsetsTableMissing = false;
+  let boxsets: DvdBoxset[] = [];
+  if (boxsetsRes.error) {
+    if (isMissingTableError(boxsetsRes.error, 'dvd_boxsets')) {
+      boxsetsTableMissing = true;
+    } else {
+      throw formatSupabaseError('dvd_boxsets', boxsetsRes.error);
+    }
+  } else {
+    boxsets = (boxsetsRes.data ?? []).map((r) =>
+      normalizeBoxset(r as Record<string, unknown>),
     );
   }
 
@@ -922,6 +1013,7 @@ export async function getDvdSnapshot(): Promise<DvdSnapshot> {
     members,
     rooms,
     locations,
+    boxsets,
     items: hydrateItems(items, seasons, watches),
     randomPool,
     tempLists: hydrateTempLists(
@@ -933,6 +1025,7 @@ export async function getDvdSnapshot(): Promise<DvdSnapshot> {
     wishlist,
     poolTableMissing,
     roomsTableMissing,
+    boxsetsTableMissing,
     listsTablesMissing,
     wishlistTableMissing,
   };
@@ -1221,6 +1314,15 @@ export async function updateDvdLocation(
           season.shelf_level = nextShelfCount;
         }
       }
+      for (const boxset of db.dvd_boxsets) {
+        if (
+          boxset.location_id === id &&
+          boxset.shelf_level !== null &&
+          boxset.shelf_level > nextShelfCount
+        ) {
+          boxset.shelf_level = nextShelfCount;
+        }
+      }
     }
     if (patch.sort_order !== undefined) target.sort_order = patch.sort_order;
     writeLocalDb(db);
@@ -1250,6 +1352,11 @@ export async function updateDvdLocation(
         .gt('shelf_level', nextShelfCount),
       sb
         .from('dvd_seasons')
+        .update({ shelf_level: nextShelfCount })
+        .eq('location_id', id)
+        .gt('shelf_level', nextShelfCount),
+      sb
+        .from('dvd_boxsets')
         .update({ shelf_level: nextShelfCount })
         .eq('location_id', id)
         .gt('shelf_level', nextShelfCount),
@@ -1297,6 +1404,12 @@ export async function deleteDvdLocation(id: string): Promise<void> {
         season.shelf_level = null;
       }
     }
+    for (const boxset of db.dvd_boxsets) {
+      if (boxset.location_id === id) {
+        boxset.location_id = null;
+        boxset.shelf_level = null;
+      }
+    }
     writeLocalDb(db);
     return;
   }
@@ -1309,6 +1422,10 @@ export async function deleteDvdLocation(id: string): Promise<void> {
       .eq('location_id', id),
     sb
       .from('dvd_seasons')
+      .update({ location_id: null, shelf_level: null })
+      .eq('location_id', id),
+    sb
+      .from('dvd_boxsets')
       .update({ location_id: null, shelf_level: null })
       .eq('location_id', id),
   ]);
@@ -1344,6 +1461,7 @@ export async function createDvdItem(input: DvdItemInput): Promise<DvdItemWithDet
       episode_count: s.episode_count,
       year: s.year,
       poster_url: s.poster_url ?? null,
+      ownership_type: normalizeNullableOwnership(s.ownership_type),
       location_id: s.location_id ?? null,
       shelf_level: s.shelf_level ?? null,
       presence_status: s.presence_status ?? null,
@@ -1376,6 +1494,7 @@ export async function createDvdItem(input: DvdItemInput): Promise<DvdItemWithDet
           episode_count: s.episode_count,
           year: s.year,
           poster_url: s.poster_url ?? null,
+          ownership_type: normalizeNullableOwnership(s.ownership_type),
           location_id: s.location_id ?? null,
           shelf_level: s.shelf_level ?? null,
           presence_status: s.presence_status ?? null,
@@ -1424,12 +1543,24 @@ export async function updateDvdItem(
     const db = readLocalDb();
     const idx = db.dvd_items.findIndex((it) => it.id === id);
     if (idx === -1) throw new Error('Œuvre introuvable.');
+    const previousBoxsetId = db.dvd_items[idx].boxset_id;
+    const nextBoxsetId =
+      cleaned.media_type === 'movie'
+        ? input.boxset_id !== undefined
+          ? cleaned.boxset_id
+          : previousBoxsetId
+        : null;
     const updatedItem: DvdItem = {
       ...db.dvd_items[idx],
       ...cleaned,
+      boxset_id: nextBoxsetId,
       updated_at: now,
     };
     db.dvd_items[idx] = updatedItem;
+
+    if (previousBoxsetId && previousBoxsetId !== nextBoxsetId) {
+      dissolveBoxsetInLocalDb(db, previousBoxsetId);
+    }
 
     const existingSeasons = db.dvd_seasons.filter((s) => s.item_id === id);
     if (cleaned.media_type !== 'series') {
@@ -1453,6 +1584,9 @@ export async function updateDvdItem(
           match.episode_count = ds.episode_count;
           match.year = ds.year;
           if (ds.poster_url !== undefined) match.poster_url = ds.poster_url ?? null;
+          if (ds.ownership_type !== undefined) {
+            match.ownership_type = normalizeNullableOwnership(ds.ownership_type);
+          }
           if (ds.location_id !== undefined) match.location_id = ds.location_id ?? null;
           if (ds.shelf_level !== undefined) match.shelf_level = ds.shelf_level ?? null;
           if (ds.presence_status !== undefined) {
@@ -1474,6 +1608,7 @@ export async function updateDvdItem(
             episode_count: ds.episode_count,
             year: ds.year,
             poster_url: ds.poster_url ?? null,
+            ownership_type: normalizeNullableOwnership(ds.ownership_type),
             location_id: ds.location_id ?? null,
             shelf_level: ds.shelf_level ?? null,
             presence_status: ds.presence_status ?? null,
@@ -1518,14 +1653,44 @@ export async function updateDvdItem(
   }
 
   // Supabase path: reconcile seasons in place
+  const { data: prevItemRow, error: prevItemErr } = await sb
+    .from('dvd_items')
+    .select('boxset_id')
+    .eq('id', id)
+    .single();
+  const hasBoxsetColumn = !prevItemErr || !isMissingColumnError(prevItemErr, 'boxset_id');
+  if (prevItemErr && hasBoxsetColumn) throw prevItemErr;
+  const previousBoxsetId = hasBoxsetColumn
+    ? normalizeNullableString(
+        (prevItemRow as Record<string, unknown> | null)?.boxset_id,
+      )
+    : null;
+  const nextBoxsetId =
+    cleaned.media_type === 'movie'
+      ? input.boxset_id !== undefined
+        ? cleaned.boxset_id
+        : previousBoxsetId
+      : null;
+
+  const updatePayload: Record<string, unknown> = { ...cleaned, updated_at: now };
+  if (hasBoxsetColumn) {
+    updatePayload.boxset_id = nextBoxsetId;
+  } else {
+    delete updatePayload.boxset_id;
+  }
+
   const { data: updatedRow, error: itemError } = await sb
     .from('dvd_items')
-    .update({ ...cleaned, updated_at: now })
+    .update(updatePayload)
     .eq('id', id)
     .select('*')
     .single();
   if (itemError) throw itemError;
   const updatedItem = normalizeItem(updatedRow as Record<string, unknown>);
+
+  if (hasBoxsetColumn && previousBoxsetId && previousBoxsetId !== nextBoxsetId) {
+    await dissolveBoxsetIfUnderPopulatedSupabase(sb, previousBoxsetId);
+  }
 
   const { data: existingSeasonRows, error: fetchSeasonErr } = await sb
     .from('dvd_seasons')
@@ -1562,6 +1727,9 @@ export async function updateDvdItem(
           year: ds.year,
         };
         if (ds.poster_url !== undefined) payload.poster_url = ds.poster_url ?? null;
+        if (ds.ownership_type !== undefined) {
+          payload.ownership_type = normalizeNullableOwnership(ds.ownership_type);
+        }
         if (ds.location_id !== undefined) payload.location_id = ds.location_id ?? null;
         if (ds.shelf_level !== undefined) payload.shelf_level = ds.shelf_level ?? null;
         if (ds.presence_status !== undefined) {
@@ -1582,6 +1750,7 @@ export async function updateDvdItem(
           episode_count: ds.episode_count,
           year: ds.year,
           poster_url: ds.poster_url ?? null,
+          ownership_type: normalizeNullableOwnership(ds.ownership_type),
           location_id: ds.location_id ?? null,
           shelf_level: ds.shelf_level ?? null,
           presence_status: ds.presence_status ?? null,
@@ -1760,6 +1929,236 @@ export async function updateDvdSeasonOwners(
   return normalizeSeason(data as Record<string, unknown>);
 }
 
+export interface DvdSeasonOwnershipPatch {
+  ownership_type: DvdOwnershipType | null;
+  location_id?: string | null;
+  shelf_level?: number | null;
+}
+
+/**
+ * Updates ownership_type (and optionally physical location) for a SINGLE season
+ * without touching sibling seasons or the parent dvd_items row.
+ * Switching to 'streaming_only' resets physical location/presence overrides on
+ * that season only.
+ */
+export async function updateDvdSeasonOwnership(
+  seasonId: string,
+  patch: DvdSeasonOwnershipPatch,
+): Promise<DvdSeason> {
+  const nextOwnership = normalizeNullableOwnership(patch.ownership_type);
+  const payload: Record<string, unknown> = {
+    ownership_type: nextOwnership,
+  };
+
+  if (nextOwnership === 'streaming_only') {
+    payload.location_id = null;
+    payload.shelf_level = null;
+    payload.presence_status = null;
+    payload.loaned_to = null;
+    payload.loaned_at = null;
+  } else if (patch.location_id !== undefined) {
+    const cleanLoc = normalizeNullableString(patch.location_id);
+    payload.location_id = cleanLoc;
+    payload.shelf_level =
+      cleanLoc &&
+      typeof patch.shelf_level === 'number' &&
+      Number.isFinite(patch.shelf_level) &&
+      patch.shelf_level >= 1
+        ? Math.round(patch.shelf_level)
+        : null;
+  }
+
+  const sb = getSupabaseClient();
+  if (!sb) {
+    const db = readLocalDb();
+    const target = db.dvd_seasons.find((s) => s.id === seasonId);
+    if (!target) throw new Error('Saison introuvable.');
+    Object.assign(target, payload);
+    writeLocalDb(db);
+    return { ...target };
+  }
+
+  const { data, error } = await sb
+    .from('dvd_seasons')
+    .update(payload)
+    .eq('id', seasonId)
+    .select('*')
+    .single();
+  if (error) throw formatSupabaseError('dvd_seasons', error);
+  return normalizeSeason(data as Record<string, unknown>);
+}
+
+/**
+ * Merges selected seasons into an existing series item WITHOUT modifying the
+ * parent dvd_items row or any unselected seasons.
+ * - Existing matching season_number: updated in place (preserves id & dvd_watches).
+ * - Missing season_number: inserted into dvd_seasons.
+ */
+export async function mergeDvdSeriesSeasons(
+  seriesItemId: string,
+  seasonUpdates: DvdSeasonInput[],
+): Promise<DvdItemWithDetails> {
+  const cleanedSeasons = sanitizeSeasonInputs(seasonUpdates);
+  if (cleanedSeasons.length === 0) {
+    throw new Error('Sélectionnez au moins une saison à ajouter ou mettre à jour.');
+  }
+
+  const sb = getSupabaseClient();
+  if (!sb) {
+    const db = readLocalDb();
+    const parent = db.dvd_items.find((it) => it.id === seriesItemId);
+    if (!parent) throw new Error('Série introuvable.');
+
+    const existingSeasons = db.dvd_seasons.filter(
+      (s) => s.item_id === seriesItemId,
+    );
+    for (const ds of cleanedSeasons) {
+      const targetOwnership = normalizeNullableOwnership(ds.ownership_type);
+      const isStreaming = targetOwnership === 'streaming_only';
+      const cleanLoc = isStreaming ? null : normalizeNullableString(ds.location_id);
+      const cleanLevel =
+        cleanLoc && ds.shelf_level && ds.shelf_level >= 1
+          ? Math.round(ds.shelf_level)
+          : null;
+      const owners = normalizeOwnerMemberIds(ds.owner_member_ids);
+
+      const match =
+        (ds.id ? existingSeasons.find((es) => es.id === ds.id) : undefined) ??
+        existingSeasons.find((es) => es.season_number === ds.season_number);
+
+      if (match) {
+        match.ownership_type = targetOwnership;
+        match.owner_member_ids = owners;
+        match.location_id = cleanLoc;
+        match.shelf_level = cleanLevel;
+        match.presence_status = null;
+        match.loaned_to = null;
+        match.loaned_at = null;
+      } else {
+        const created: DvdSeason = {
+          id: generateClientId(),
+          item_id: seriesItemId,
+          season_number: ds.season_number,
+          episode_count: ds.episode_count,
+          year: ds.year,
+          poster_url: ds.poster_url ?? null,
+          ownership_type: targetOwnership,
+          location_id: cleanLoc,
+          shelf_level: cleanLevel,
+          presence_status: null,
+          loaned_to: null,
+          loaned_at: null,
+          owner_member_ids: owners,
+        };
+        db.dvd_seasons.push(created);
+      }
+    }
+
+    writeLocalDb(db);
+    return {
+      ...parent,
+      seasons: db.dvd_seasons
+        .filter((s) => s.item_id === seriesItemId)
+        .sort((a, b) => a.season_number - b.season_number),
+      watches: db.dvd_watches.filter((w) => w.item_id === seriesItemId),
+    };
+  }
+
+  const { data: parentRow, error: parentErr } = await sb
+    .from('dvd_items')
+    .select('*')
+    .eq('id', seriesItemId)
+    .single();
+  if (parentErr) throw formatSupabaseError('dvd_items', parentErr);
+  const parent = normalizeItem(parentRow as Record<string, unknown>);
+
+  const { data: existingSeasonRows, error: fetchErr } = await sb
+    .from('dvd_seasons')
+    .select('*')
+    .eq('item_id', seriesItemId);
+  if (fetchErr) throw formatSupabaseError('dvd_seasons', fetchErr);
+  const existingSeasons = (existingSeasonRows ?? []).map((r) =>
+    normalizeSeason(r as Record<string, unknown>),
+  );
+
+  const toInsert: Array<Record<string, unknown>> = [];
+  for (const ds of cleanedSeasons) {
+    const targetOwnership = normalizeNullableOwnership(ds.ownership_type);
+    const isStreaming = targetOwnership === 'streaming_only';
+    const cleanLoc = isStreaming ? null : normalizeNullableString(ds.location_id);
+    const cleanLevel =
+      cleanLoc && ds.shelf_level && ds.shelf_level >= 1
+        ? Math.round(ds.shelf_level)
+        : null;
+    const owners = normalizeOwnerMemberIds(ds.owner_member_ids);
+
+    const match =
+      (ds.id ? existingSeasons.find((es) => es.id === ds.id) : undefined) ??
+      existingSeasons.find((es) => es.season_number === ds.season_number);
+
+    if (match) {
+      const { error: updErr } = await sb
+        .from('dvd_seasons')
+        .update({
+          ownership_type: targetOwnership,
+          owner_member_ids: owners,
+          location_id: cleanLoc,
+          shelf_level: cleanLevel,
+          presence_status: null,
+          loaned_to: null,
+          loaned_at: null,
+        })
+        .eq('id', match.id);
+      if (updErr) throw formatSupabaseError('dvd_seasons', updErr);
+    } else {
+      toInsert.push({
+        item_id: seriesItemId,
+        season_number: ds.season_number,
+        episode_count: ds.episode_count,
+        year: ds.year,
+        poster_url: ds.poster_url ?? null,
+        ownership_type: targetOwnership,
+        location_id: cleanLoc,
+        shelf_level: cleanLevel,
+        presence_status: null,
+        loaned_to: null,
+        loaned_at: null,
+        owner_member_ids: owners,
+      });
+    }
+  }
+
+  if (toInsert.length > 0) {
+    const { error: insErr } = await sb.from('dvd_seasons').insert(toInsert);
+    if (insErr) throw formatSupabaseError('dvd_seasons', insErr);
+  }
+
+  const [finalSeasonsRes, finalWatchesRes] = await Promise.all([
+    sb
+      .from('dvd_seasons')
+      .select('*')
+      .eq('item_id', seriesItemId)
+      .order('season_number', { ascending: true }),
+    sb.from('dvd_watches').select('*').eq('item_id', seriesItemId),
+  ]);
+  if (finalSeasonsRes.error) {
+    throw formatSupabaseError('dvd_seasons', finalSeasonsRes.error);
+  }
+  if (finalWatchesRes.error) {
+    throw formatSupabaseError('dvd_watches', finalWatchesRes.error);
+  }
+
+  return {
+    ...parent,
+    seasons: (finalSeasonsRes.data ?? []).map((r) =>
+      normalizeSeason(r as Record<string, unknown>),
+    ),
+    watches: (finalWatchesRes.data ?? []).map((r) =>
+      normalizeWatch(r as Record<string, unknown>),
+    ),
+  };
+}
+
 export interface DvdOwnershipPatch {
   ownership_type: DvdOwnershipType;
   source_note?: string | null;
@@ -1876,18 +2275,530 @@ export async function deleteDvdItem(id: string): Promise<void> {
   const sb = getSupabaseClient();
   if (!sb) {
     const db = readLocalDb();
+    const target = db.dvd_items.find((it) => it.id === id);
+    const oldBoxsetId = target?.boxset_id ?? null;
     db.dvd_items = db.dvd_items.filter((it) => it.id !== id);
     db.dvd_seasons = db.dvd_seasons.filter((s) => s.item_id !== id);
     db.dvd_watches = db.dvd_watches.filter((w) => w.item_id !== id);
     db.dvd_random_pool = db.dvd_random_pool.filter((p) => p.item_id !== id);
     db.dvd_temp_list_items = db.dvd_temp_list_items.filter((li) => li.item_id !== id);
     db.dvd_perm_list_items = db.dvd_perm_list_items.filter((li) => li.item_id !== id);
+    if (oldBoxsetId) {
+      dissolveBoxsetInLocalDb(db, oldBoxsetId);
+    }
     writeLocalDb(db);
     return;
   }
 
+  const { data: existingRow, error: existingRowErr } = await sb
+    .from('dvd_items')
+    .select('boxset_id')
+    .eq('id', id)
+    .maybeSingle();
+  const oldBoxsetId =
+    existingRowErr && isMissingColumnError(existingRowErr, 'boxset_id')
+      ? null
+      : normalizeNullableString(
+          (existingRow as Record<string, unknown> | null)?.boxset_id,
+        );
+
   const { error } = await sb.from('dvd_items').delete().eq('id', id);
   if (error) throw error;
+
+  if (oldBoxsetId) {
+    await dissolveBoxsetIfUnderPopulatedSupabase(sb, oldBoxsetId);
+  }
+}
+
+// =============================================================================
+// Boxsets CRUD (movies only) with automatic dissolution when <= 1 movie remains
+// =============================================================================
+
+function dissolveBoxsetInLocalDb(db: DvdLocalDb, boxsetId: string): boolean {
+  const linked = db.dvd_items.filter((it) => it.boxset_id === boxsetId);
+  if (linked.length > 1) return false;
+  for (const movie of linked) {
+    movie.boxset_id = null;
+  }
+  db.dvd_boxsets = db.dvd_boxsets.filter((b) => b.id !== boxsetId);
+  return true;
+}
+
+async function dissolveBoxsetIfUnderPopulatedSupabase(
+  sb: NonNullable<ReturnType<typeof getSupabaseClient>>,
+  boxsetId: string,
+): Promise<boolean> {
+  const { data: remaining, error: remErr } = await sb
+    .from('dvd_items')
+    .select('id')
+    .eq('boxset_id', boxsetId);
+  if (remErr) {
+    if (isMissingTableError(remErr, 'dvd_boxsets')) return false;
+    throw formatSupabaseError('dvd_items', remErr);
+  }
+  const rows = remaining ?? [];
+  if (rows.length > 1) return false;
+  if (rows.length === 1) {
+    const { error: detachErr } = await sb
+      .from('dvd_items')
+      .update({ boxset_id: null })
+      .eq('id', (rows[0] as { id: string }).id);
+    if (detachErr) throw formatSupabaseError('dvd_items', detachErr);
+  }
+  const { error: delErr } = await sb
+    .from('dvd_boxsets')
+    .delete()
+    .eq('id', boxsetId);
+  if (delErr && !isMissingTableError(delErr, 'dvd_boxsets')) {
+    throw formatSupabaseError('dvd_boxsets', delErr);
+  }
+  return true;
+}
+
+function sanitizeBoxsetInput(input: DvdBoxsetInput) {
+  const locationId = normalizeNullableString(input.location_id);
+  const shelfLvl =
+    locationId &&
+    typeof input.shelf_level === 'number' &&
+    Number.isFinite(input.shelf_level) &&
+    input.shelf_level >= 1
+      ? Math.round(input.shelf_level)
+      : null;
+  return {
+    name: normalizeNullableString(input.name),
+    format: input.format ? normalizeFormat(input.format) : 'DVD',
+    barcode: normalizeNullableString(input.barcode),
+    location_id: locationId,
+    shelf_level: shelfLvl,
+    owner_member_ids: normalizeOwnerMemberIds(input.owner_member_ids),
+    note: normalizeNullableString(input.note),
+  };
+}
+
+export async function createDvdBoxsetWithMovies(
+  boxsetInput: DvdBoxsetInput,
+  movieInputs: DvdItemInput[],
+): Promise<{ boxset: DvdBoxset; items: DvdItemWithDetails[] }> {
+  const moviesOnly = movieInputs.filter((m) => m.media_type === 'movie');
+  if (moviesOnly.length < 2) {
+    throw new Error('Un coffret doit contenir au moins 2 films.');
+  }
+  const cleanedBoxset = sanitizeBoxsetInput(boxsetInput);
+  const now = new Date().toISOString();
+
+  const applyCommonFields = (m: DvdItemInput): DvdItemInput => ({
+    ...m,
+    media_type: 'movie',
+    ownership_type: 'physical',
+    source_note: null,
+    format: cleanedBoxset.format ?? m.format,
+    barcode: cleanedBoxset.barcode,
+    location_id: cleanedBoxset.location_id,
+    shelf_level: cleanedBoxset.shelf_level,
+    owner_member_ids: [...cleanedBoxset.owner_member_ids],
+    presence_status: 'on_shelf',
+    loaned_to: null,
+    loaned_at: null,
+    is_exact: true,
+    seasons: [],
+  });
+
+  const sb = getSupabaseClient();
+  if (!sb) {
+    const db = readLocalDb();
+    const boxset: DvdBoxset = {
+      id: generateClientId(),
+      ...cleanedBoxset,
+      created_at: now,
+    };
+    db.dvd_boxsets.push(boxset);
+    const createdItems: DvdItemWithDetails[] = [];
+    for (const rawMovie of moviesOnly) {
+      const cleanedItem = sanitizeItemInputForDb({
+        ...applyCommonFields(rawMovie),
+        boxset_id: boxset.id,
+      });
+      if (!cleanedItem.title_fr) continue;
+      const item: DvdItem = {
+        id: generateClientId(),
+        ...cleanedItem,
+        boxset_id: boxset.id,
+        created_at: now,
+        updated_at: now,
+      };
+      db.dvd_items.push(item);
+      createdItems.push({ ...item, seasons: [], watches: [] });
+    }
+    writeLocalDb(db);
+    return { boxset, items: createdItems };
+  }
+
+  const { data: boxsetRow, error: boxsetErr } = await sb
+    .from('dvd_boxsets')
+    .insert({ ...cleanedBoxset, created_at: now })
+    .select('*')
+    .single();
+  if (boxsetErr) {
+    if (isMissingTableError(boxsetErr, 'dvd_boxsets')) {
+      throw new Error(
+        'La table dvd_boxsets est absente. Exécutez supabase/migrations/20261231_add_dvd_boxsets.sql dans le SQL Editor de Supabase.',
+      );
+    }
+    throw formatSupabaseError('dvd_boxsets', boxsetErr);
+  }
+  const boxset = normalizeBoxset(boxsetRow as Record<string, unknown>);
+
+  const createdItems: DvdItemWithDetails[] = [];
+  for (const rawMovie of moviesOnly) {
+    const created = await createDvdItem({
+      ...applyCommonFields(rawMovie),
+      boxset_id: boxset.id,
+    });
+    createdItems.push(created);
+  }
+  return { boxset, items: createdItems };
+}
+
+export async function createDvdBoxsetFromExistingMovies(
+  boxsetInput: DvdBoxsetInput,
+  movieIds: string[],
+): Promise<DvdBoxset> {
+  const uniqueIds = Array.from(new Set(movieIds.filter(Boolean)));
+  if (uniqueIds.length < 2) {
+    throw new Error('Un coffret doit contenir au moins 2 films.');
+  }
+  const cleanedBoxset = sanitizeBoxsetInput(boxsetInput);
+  const now = new Date().toISOString();
+
+  const sb = getSupabaseClient();
+  if (!sb) {
+    const db = readLocalDb();
+    const boxset: DvdBoxset = {
+      id: generateClientId(),
+      ...cleanedBoxset,
+      created_at: now,
+    };
+    const oldBoxsetIds = new Set<string>();
+    for (const id of uniqueIds) {
+      const target = db.dvd_items.find(
+        (it) => it.id === id && it.media_type === 'movie',
+      );
+      if (!target) continue;
+      if (target.boxset_id) oldBoxsetIds.add(target.boxset_id);
+      target.boxset_id = boxset.id;
+      target.ownership_type = 'physical';
+      target.source_note = null;
+      if (cleanedBoxset.format) target.format = cleanedBoxset.format;
+      target.barcode = cleanedBoxset.barcode;
+      target.location_id = cleanedBoxset.location_id;
+      target.shelf_level = cleanedBoxset.shelf_level;
+      target.owner_member_ids = [...cleanedBoxset.owner_member_ids];
+      target.updated_at = now;
+    }
+    db.dvd_boxsets.push(boxset);
+    for (const oldId of oldBoxsetIds) {
+      dissolveBoxsetInLocalDb(db, oldId);
+    }
+    writeLocalDb(db);
+    return boxset;
+  }
+
+  const { data: prevRows, error: prevErr } = await sb
+    .from('dvd_items')
+    .select('id, boxset_id')
+    .in('id', uniqueIds);
+  if (prevErr) throw formatSupabaseError('dvd_items', prevErr);
+  const oldBoxsetIds = new Set<string>();
+  for (const r of prevRows ?? []) {
+    const bId = normalizeNullableString((r as Record<string, unknown>).boxset_id);
+    if (bId) oldBoxsetIds.add(bId);
+  }
+
+  const { data: boxsetRow, error: boxsetErr } = await sb
+    .from('dvd_boxsets')
+    .insert({ ...cleanedBoxset, created_at: now })
+    .select('*')
+    .single();
+  if (boxsetErr) {
+    if (isMissingTableError(boxsetErr, 'dvd_boxsets')) {
+      throw new Error(
+        'La table dvd_boxsets est absente. Exécutez supabase/migrations/20261231_add_dvd_boxsets.sql dans le SQL Editor de Supabase.',
+      );
+    }
+    throw formatSupabaseError('dvd_boxsets', boxsetErr);
+  }
+  const boxset = normalizeBoxset(boxsetRow as Record<string, unknown>);
+
+  const syncPayload: Record<string, unknown> = {
+    boxset_id: boxset.id,
+    ownership_type: 'physical',
+    source_note: null,
+    barcode: cleanedBoxset.barcode,
+    location_id: cleanedBoxset.location_id,
+    shelf_level: cleanedBoxset.shelf_level,
+    owner_member_ids: cleanedBoxset.owner_member_ids,
+    updated_at: now,
+  };
+  if (cleanedBoxset.format) syncPayload.format = cleanedBoxset.format;
+
+  const { error: updErr } = await sb
+    .from('dvd_items')
+    .update(syncPayload)
+    .in('id', uniqueIds);
+  if (updErr) throw formatSupabaseError('dvd_items', updErr);
+
+  for (const oldId of oldBoxsetIds) {
+    await dissolveBoxsetIfUnderPopulatedSupabase(sb, oldId);
+  }
+
+  return boxset;
+}
+
+export async function syncDvdBoxset(
+  boxsetId: string,
+  patch: Partial<DvdBoxsetInput>,
+): Promise<DvdBoxset> {
+  const now = new Date().toISOString();
+  const sb = getSupabaseClient();
+  if (!sb) {
+    const db = readLocalDb();
+    const boxset = db.dvd_boxsets.find((b) => b.id === boxsetId);
+    if (!boxset) throw new Error('Coffret introuvable.');
+    if (patch.name !== undefined) boxset.name = normalizeNullableString(patch.name);
+    if (patch.format !== undefined) {
+      boxset.format = patch.format ? normalizeFormat(patch.format) : boxset.format;
+    }
+    if (patch.barcode !== undefined) {
+      boxset.barcode = normalizeNullableString(patch.barcode);
+    }
+    if (patch.location_id !== undefined) {
+      boxset.location_id = normalizeNullableString(patch.location_id);
+      if (!boxset.location_id) boxset.shelf_level = null;
+    }
+    if (patch.shelf_level !== undefined) {
+      boxset.shelf_level =
+        boxset.location_id && patch.shelf_level && patch.shelf_level >= 1
+          ? Math.round(patch.shelf_level)
+          : null;
+    }
+    if (patch.owner_member_ids !== undefined) {
+      boxset.owner_member_ids = normalizeOwnerMemberIds(patch.owner_member_ids);
+    }
+    if (patch.note !== undefined) boxset.note = normalizeNullableString(patch.note);
+
+    for (const item of db.dvd_items) {
+      if (item.boxset_id !== boxsetId) continue;
+      item.ownership_type = 'physical';
+      item.source_note = null;
+      if (boxset.format) item.format = boxset.format;
+      item.barcode = boxset.barcode;
+      item.location_id = boxset.location_id;
+      item.shelf_level = boxset.shelf_level;
+      item.owner_member_ids = [...boxset.owner_member_ids];
+      item.updated_at = now;
+    }
+    writeLocalDb(db);
+    return { ...boxset };
+  }
+
+  const boxsetPatch: Record<string, unknown> = {};
+  if (patch.name !== undefined) boxsetPatch.name = normalizeNullableString(patch.name);
+  if (patch.format !== undefined && patch.format) {
+    boxsetPatch.format = normalizeFormat(patch.format);
+  }
+  if (patch.barcode !== undefined) {
+    boxsetPatch.barcode = normalizeNullableString(patch.barcode);
+  }
+  if (patch.location_id !== undefined) {
+    const loc = normalizeNullableString(patch.location_id);
+    boxsetPatch.location_id = loc;
+    if (!loc) boxsetPatch.shelf_level = null;
+  }
+  if (patch.shelf_level !== undefined) {
+    boxsetPatch.shelf_level =
+      (patch.location_id !== undefined
+        ? normalizeNullableString(patch.location_id)
+        : true) &&
+      patch.shelf_level &&
+      patch.shelf_level >= 1
+        ? Math.round(patch.shelf_level)
+        : null;
+  }
+  if (patch.owner_member_ids !== undefined) {
+    boxsetPatch.owner_member_ids = normalizeOwnerMemberIds(patch.owner_member_ids);
+  }
+  if (patch.note !== undefined) boxsetPatch.note = normalizeNullableString(patch.note);
+
+  const { data: updatedRow, error: updBoxErr } = await sb
+    .from('dvd_boxsets')
+    .update(boxsetPatch)
+    .eq('id', boxsetId)
+    .select('*')
+    .single();
+  if (updBoxErr) throw formatSupabaseError('dvd_boxsets', updBoxErr);
+  const updatedBoxset = normalizeBoxset(updatedRow as Record<string, unknown>);
+
+  const syncItemPayload: Record<string, unknown> = {
+    ownership_type: 'physical',
+    source_note: null,
+    barcode: updatedBoxset.barcode,
+    location_id: updatedBoxset.location_id,
+    shelf_level: updatedBoxset.shelf_level,
+    owner_member_ids: updatedBoxset.owner_member_ids,
+    updated_at: now,
+  };
+  if (updatedBoxset.format) syncItemPayload.format = updatedBoxset.format;
+
+  const { error: syncErr } = await sb
+    .from('dvd_items')
+    .update(syncItemPayload)
+    .eq('boxset_id', boxsetId);
+  if (syncErr) throw formatSupabaseError('dvd_items', syncErr);
+
+  return updatedBoxset;
+}
+
+export async function addMovieToDvdBoxset(
+  boxsetId: string,
+  movieId: string,
+): Promise<{ dissolvedOldBoxsetId: string | null }> {
+  const now = new Date().toISOString();
+  const sb = getSupabaseClient();
+  if (!sb) {
+    const db = readLocalDb();
+    const boxset = db.dvd_boxsets.find((b) => b.id === boxsetId);
+    if (!boxset) throw new Error('Coffret introuvable.');
+    const movie = db.dvd_items.find(
+      (it) => it.id === movieId && it.media_type === 'movie',
+    );
+    if (!movie) throw new Error('Film introuvable.');
+    const oldBoxsetId = movie.boxset_id;
+    movie.boxset_id = boxsetId;
+    movie.ownership_type = 'physical';
+    movie.source_note = null;
+    if (boxset.format) movie.format = boxset.format;
+    movie.barcode = boxset.barcode;
+    movie.location_id = boxset.location_id;
+    movie.shelf_level = boxset.shelf_level;
+    movie.owner_member_ids = [...boxset.owner_member_ids];
+    movie.updated_at = now;
+
+    let dissolvedOldBoxsetId: string | null = null;
+    if (oldBoxsetId && oldBoxsetId !== boxsetId) {
+      const dissolved = dissolveBoxsetInLocalDb(db, oldBoxsetId);
+      if (dissolved) dissolvedOldBoxsetId = oldBoxsetId;
+    }
+    writeLocalDb(db);
+    return { dissolvedOldBoxsetId };
+  }
+
+  const [{ data: boxsetRow, error: boxErr }, { data: movieRow, error: movErr }] =
+    await Promise.all([
+      sb.from('dvd_boxsets').select('*').eq('id', boxsetId).single(),
+      sb.from('dvd_items').select('id, boxset_id, media_type').eq('id', movieId).single(),
+    ]);
+  if (boxErr) throw formatSupabaseError('dvd_boxsets', boxErr);
+  if (movErr) throw formatSupabaseError('dvd_items', movErr);
+  const boxset = normalizeBoxset(boxsetRow as Record<string, unknown>);
+  const oldBoxsetId = normalizeNullableString(
+    (movieRow as Record<string, unknown>).boxset_id,
+  );
+
+  const syncPayload: Record<string, unknown> = {
+    boxset_id: boxsetId,
+    ownership_type: 'physical',
+    source_note: null,
+    barcode: boxset.barcode,
+    location_id: boxset.location_id,
+    shelf_level: boxset.shelf_level,
+    owner_member_ids: boxset.owner_member_ids,
+    updated_at: now,
+  };
+  if (boxset.format) syncPayload.format = boxset.format;
+
+  const { error: updErr } = await sb
+    .from('dvd_items')
+    .update(syncPayload)
+    .eq('id', movieId);
+  if (updErr) throw formatSupabaseError('dvd_items', updErr);
+
+  let dissolvedOldBoxsetId: string | null = null;
+  if (oldBoxsetId && oldBoxsetId !== boxsetId) {
+    const dissolved = await dissolveBoxsetIfUnderPopulatedSupabase(sb, oldBoxsetId);
+    if (dissolved) dissolvedOldBoxsetId = oldBoxsetId;
+  }
+  return { dissolvedOldBoxsetId };
+}
+
+export async function detachMovieFromDvdBoxset(
+  movieId: string,
+): Promise<{ dissolvedBoxsetId: string | null }> {
+  const now = new Date().toISOString();
+  const sb = getSupabaseClient();
+  if (!sb) {
+    const db = readLocalDb();
+    const movie = db.dvd_items.find((it) => it.id === movieId);
+    if (!movie) throw new Error('Film introuvable.');
+    const oldBoxsetId = movie.boxset_id;
+    movie.boxset_id = null;
+    movie.updated_at = now;
+    let dissolvedBoxsetId: string | null = null;
+    if (oldBoxsetId) {
+      const dissolved = dissolveBoxsetInLocalDb(db, oldBoxsetId);
+      if (dissolved) dissolvedBoxsetId = oldBoxsetId;
+    }
+    writeLocalDb(db);
+    return { dissolvedBoxsetId };
+  }
+
+  const { data: movieRow, error: fetchErr } = await sb
+    .from('dvd_items')
+    .select('boxset_id')
+    .eq('id', movieId)
+    .single();
+  if (fetchErr) throw formatSupabaseError('dvd_items', fetchErr);
+  const oldBoxsetId = normalizeNullableString(
+    (movieRow as Record<string, unknown>).boxset_id,
+  );
+  if (!oldBoxsetId) return { dissolvedBoxsetId: null };
+
+  const { error: updErr } = await sb
+    .from('dvd_items')
+    .update({ boxset_id: null, updated_at: now })
+    .eq('id', movieId);
+  if (updErr) throw formatSupabaseError('dvd_items', updErr);
+
+  const dissolved = await dissolveBoxsetIfUnderPopulatedSupabase(sb, oldBoxsetId);
+  return { dissolvedBoxsetId: dissolved ? oldBoxsetId : null };
+}
+
+export async function deleteDvdBoxset(boxsetId: string): Promise<void> {
+  const now = new Date().toISOString();
+  const sb = getSupabaseClient();
+  if (!sb) {
+    const db = readLocalDb();
+    for (const item of db.dvd_items) {
+      if (item.boxset_id === boxsetId) {
+        item.boxset_id = null;
+        item.updated_at = now;
+      }
+    }
+    db.dvd_boxsets = db.dvd_boxsets.filter((b) => b.id !== boxsetId);
+    writeLocalDb(db);
+    return;
+  }
+
+  const { error: detachErr } = await sb
+    .from('dvd_items')
+    .update({ boxset_id: null, updated_at: now })
+    .eq('boxset_id', boxsetId);
+  if (detachErr) throw formatSupabaseError('dvd_items', detachErr);
+
+  const { error: delErr } = await sb
+    .from('dvd_boxsets')
+    .delete()
+    .eq('id', boxsetId);
+  if (delErr) throw formatSupabaseError('dvd_boxsets', delErr);
 }
 
 // =============================================================================
@@ -3227,13 +4138,15 @@ export async function toggleWishlistPurchased(
 // Export / Import JSON (all 13 dvd_* tables)
 // =============================================================================
 
-export async function exportDvdDataWithWarnings(): Promise<{
+export async function exportDvdDataWithWarnings(options?: {
+  client?: TransferClientLike;
+}): Promise<{
   payload: DvdBackupPayload;
   warnings: string[];
 }> {
   const exported_at = new Date().toISOString();
   const warnings: string[] = [];
-  const sb = getSupabaseClient();
+  const sb = options?.client ?? getSupabaseClient();
   if (!sb) {
     const db = readLocalDb();
     return {
@@ -3243,6 +4156,7 @@ export async function exportDvdDataWithWarnings(): Promise<{
         dvd_members: db.dvd_members,
         dvd_rooms: db.dvd_rooms,
         dvd_locations: db.dvd_locations,
+        dvd_boxsets: db.dvd_boxsets,
         dvd_items: db.dvd_items,
         dvd_seasons: db.dvd_seasons,
         dvd_watches: db.dvd_watches,
@@ -3261,6 +4175,7 @@ export async function exportDvdDataWithWarnings(): Promise<{
   const fetchOptional = async (
     table:
       | 'dvd_rooms'
+      | 'dvd_boxsets'
       | 'dvd_random_pool'
       | 'dvd_temp_lists'
       | 'dvd_temp_list_members'
@@ -3299,6 +4214,7 @@ export async function exportDvdDataWithWarnings(): Promise<{
     membersRows,
     roomsRows,
     locationsRows,
+    boxsetsRows,
     itemsRows,
     seasonsRows,
     watchesRows,
@@ -3313,6 +4229,7 @@ export async function exportDvdDataWithWarnings(): Promise<{
     fetchRequired('dvd_members'),
     fetchOptional('dvd_rooms'),
     fetchRequired('dvd_locations'),
+    fetchOptional('dvd_boxsets'),
     fetchRequired('dvd_items'),
     fetchRequired('dvd_seasons'),
     fetchRequired('dvd_watches'),
@@ -3332,6 +4249,7 @@ export async function exportDvdDataWithWarnings(): Promise<{
       dvd_members: membersRows.map(normalizeMember),
       dvd_rooms: roomsRows.map(normalizeRoom),
       dvd_locations: locationsRows.map(normalizeLocation),
+      dvd_boxsets: boxsetsRows.map(normalizeBoxset),
       dvd_items: itemsRows.map(normalizeItem),
       dvd_seasons: seasonsRows.map(normalizeSeason),
       dvd_watches: watchesRows.map(normalizeWatch),
@@ -3374,6 +4292,40 @@ export function validateDvdBackupPayload(raw: unknown): DvdBackupPayload {
     throw new Error('La sauvegarde doit contenir au moins un membre.');
   }
 
+  (obj.dvd_seasons as unknown[]).forEach((entry, i) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new Error(
+        `Donnée invalide dans "dvd_seasons" (ligne ${i + 1}) : un objet était attendu.`,
+      );
+    }
+    const row = entry as Record<string, unknown>;
+    if (
+      row.ownership_type !== undefined &&
+      row.ownership_type !== null &&
+      row.ownership_type !== 'physical' &&
+      row.ownership_type !== 'streaming_only'
+    ) {
+      throw new Error(
+        `Champ invalide : dvd_seasons[${i}].ownership_type doit valoir "physical", "streaming_only" ou null.`,
+      );
+    }
+  });
+
+  const dvd_boxsets = Array.isArray(obj.dvd_boxsets)
+    ? (obj.dvd_boxsets as Record<string, unknown>[]).map(normalizeBoxset)
+    : [];
+  const boxsetIds = new Set(dvd_boxsets.map((b) => b.id));
+  const dvd_items = (obj.dvd_items as Record<string, unknown>[]).map(
+    normalizeItem,
+  );
+  dvd_items.forEach((it, i) => {
+    if (it.boxset_id !== null && !boxsetIds.has(it.boxset_id)) {
+      throw new Error(
+        `Référence introuvable dans "dvd_items" (ligne ${i + 1}) : "boxset_id" (${it.boxset_id}) absent de "dvd_boxsets".`,
+      );
+    }
+  });
+
   return {
     version: 1,
     exported_at:
@@ -3387,7 +4339,8 @@ export function validateDvdBackupPayload(raw: unknown): DvdBackupPayload {
     dvd_locations: (obj.dvd_locations as Record<string, unknown>[]).map(
       normalizeLocation,
     ),
-    dvd_items: (obj.dvd_items as Record<string, unknown>[]).map(normalizeItem),
+    dvd_boxsets,
+    dvd_items,
     dvd_seasons: (obj.dvd_seasons as Record<string, unknown>[]).map(normalizeSeason),
     dvd_watches: (obj.dvd_watches as Record<string, unknown>[]).map(normalizeWatch),
     dvd_random_pool: Array.isArray(obj.dvd_random_pool)
@@ -3430,6 +4383,7 @@ export async function importDvdData(rawPayload: unknown): Promise<void> {
       dvd_members: payload.dvd_members,
       dvd_rooms: payload.dvd_rooms,
       dvd_locations: payload.dvd_locations,
+      dvd_boxsets: payload.dvd_boxsets,
       dvd_items: payload.dvd_items,
       dvd_seasons: payload.dvd_seasons,
       dvd_watches: payload.dvd_watches,
@@ -3457,6 +4411,7 @@ export async function importDvdData(rawPayload: unknown): Promise<void> {
     { table: 'dvd_watches', column: 'id' },
     { table: 'dvd_seasons', column: 'id' },
     { table: 'dvd_items', column: 'id' },
+    { table: 'dvd_boxsets', column: 'id' },
     { table: 'dvd_locations', column: 'id' },
     { table: 'dvd_rooms', column: 'id' },
     { table: 'dvd_members', column: 'id' },
@@ -3473,6 +4428,7 @@ export async function importDvdData(rawPayload: unknown): Promise<void> {
     { table: 'dvd_members', rows: payload.dvd_members },
     { table: 'dvd_rooms', rows: payload.dvd_rooms, optional: true },
     { table: 'dvd_locations', rows: payload.dvd_locations },
+    { table: 'dvd_boxsets', rows: payload.dvd_boxsets, optional: true },
     { table: 'dvd_items', rows: payload.dvd_items },
     { table: 'dvd_seasons', rows: payload.dvd_seasons },
     { table: 'dvd_watches', rows: payload.dvd_watches },
@@ -3510,4 +4466,126 @@ export async function importDvdData(rawPayload: unknown): Promise<void> {
       throw formatSupabaseError(step.table, err);
     }
   }
+}
+
+// =============================================================================
+// Offline Cache / Sync Meta Helpers
+// =============================================================================
+
+export async function getDvdSyncMetaUpdatedAt(): Promise<{
+  updatedAt: string | null;
+  tableMissing: boolean;
+}> {
+  const sb = getSupabaseClient();
+  if (!sb) {
+    return { updatedAt: null, tableMissing: false };
+  }
+
+  const { data, error } = await sb
+    .from('dvd_sync_meta')
+    .select('updated_at')
+    .eq('id', 1)
+    .limit(1)
+    .maybeSingle();
+
+  if (error) {
+    if (isMissingTableError(error, 'dvd_sync_meta')) {
+      console.warn(
+        '[DVDthèque] Table dvd_sync_meta absente — exécutez supabase/migrations/20261231_add_dvd_sync_meta.sql pour activer la synchro incrémentale.',
+      );
+      return { updatedAt: null, tableMissing: true };
+    }
+    throw formatSupabaseError('dvd_sync_meta', error);
+  }
+
+  const updatedAt =
+    data && typeof (data as { updated_at?: unknown }).updated_at === 'string'
+      ? (data as { updated_at: string }).updated_at
+      : null;
+
+  return { updatedAt, tableMissing: false };
+}
+
+export async function getDvdWishlist(): Promise<{
+  wishlist: DvdWishlistItem[];
+  wishlistTableMissing: boolean;
+}> {
+  const sb = getSupabaseClient();
+  if (!sb) {
+    const db = readLocalDb();
+    return {
+      wishlist: [...db.dvd_wishlist].sort((a, b) =>
+        b.created_at.localeCompare(a.created_at),
+      ),
+      wishlistTableMissing: false,
+    };
+  }
+
+  const { data, error } = await sb
+    .from('dvd_wishlist')
+    .select('*')
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    if (isMissingTableError(error, 'dvd_wishlist')) {
+      return { wishlist: [], wishlistTableMissing: true };
+    }
+    throw formatSupabaseError('dvd_wishlist', error);
+  }
+
+  return {
+    wishlist: (data ?? []).map((row) =>
+      normalizeWishlistItem(row as Record<string, unknown>),
+    ),
+    wishlistTableMissing: false,
+  };
+}
+
+export function buildDvdBackupPayloadFromSnapshot(
+  snapshot: DvdSnapshot,
+): DvdBackupPayload {
+  const items: DvdItem[] = snapshot.items.map(
+    ({ seasons: _seasons, watches: _watches, ...rest }) => rest,
+  );
+  const seasons: DvdSeason[] = snapshot.items.flatMap((it) => it.seasons);
+  const watches: DvdWatch[] = snapshot.items.flatMap((it) => it.watches);
+  const tempLists: DvdTempList[] = snapshot.tempLists.map(
+    ({ member_ids: _memberIds, items: _items, ...rest }) => rest,
+  );
+  const tempListMembers: DvdTempListMember[] = snapshot.tempLists.flatMap(
+    (list) =>
+      list.member_ids.map((member_id) => ({
+        list_id: list.id,
+        member_id,
+      })),
+  );
+  const tempListItems: DvdTempListItem[] = snapshot.tempLists.flatMap(
+    (list) => list.items,
+  );
+  const permLists: DvdPermList[] = snapshot.permLists.map(
+    ({ items: _items, ...rest }) => rest,
+  );
+  const permListItems: DvdPermListItem[] = snapshot.permLists.flatMap(
+    (list) => list.items,
+  );
+
+  return {
+    version: 1,
+    exported_at: new Date().toISOString(),
+    dvd_members: snapshot.members,
+    dvd_rooms: snapshot.rooms,
+    dvd_locations: snapshot.locations,
+    dvd_boxsets: snapshot.boxsets,
+    dvd_items: items,
+    dvd_seasons: seasons,
+    dvd_watches: watches,
+    dvd_random_pool: snapshot.randomPool,
+    dvd_temp_lists: tempLists,
+    dvd_temp_list_members: tempListMembers,
+    dvd_temp_list_items: tempListItems,
+    dvd_perm_lists: permLists,
+    dvd_perm_list_items: permListItems,
+    // Strictement vide hors ligne : la Wishlist n'est jamais mise en cache
+    dvd_wishlist: [],
+  };
 }

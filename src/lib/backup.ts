@@ -24,6 +24,7 @@ import {
 } from './dvd/dataStore';
 import {
   DVD_STORAGE_KEYS,
+  type DvdBoxset,
   type DvdItem,
   type DvdLocation,
   type DvdMember,
@@ -82,6 +83,7 @@ export interface DvdBackupTables {
   dvd_members: DvdMember[];
   dvd_rooms: DvdRoom[];
   dvd_locations: DvdLocation[];
+  dvd_boxsets: DvdBoxset[];
   dvd_items: DvdItem[];
   dvd_seasons: DvdSeason[];
   dvd_watches: DvdWatch[];
@@ -169,7 +171,7 @@ export const NUTRITION_TABLE_DESCRIPTORS: readonly TableDescriptor<NutritionTabl
   },
 ] as const;
 
-/** Parent -> child insertion/upsert order for DVDthèque (13 tables). */
+/** Parent -> child insertion/upsert order for DVDthèque (14 tables). */
 export const DVD_TABLE_DESCRIPTORS: readonly TableDescriptor<DvdTableKey>[] = [
   {
     key: 'dvd_members',
@@ -192,6 +194,14 @@ export const DVD_TABLE_DESCRIPTORS: readonly TableDescriptor<DvdTableKey>[] = [
     orderColumns: ['id'],
     onConflict: 'id',
     deleteColumn: 'id',
+  },
+  {
+    key: 'dvd_boxsets',
+    label: 'Coffrets',
+    orderColumns: ['id'],
+    onConflict: 'id',
+    deleteColumn: 'id',
+    optional: true,
   },
   {
     key: 'dvd_items',
@@ -473,6 +483,7 @@ export function computeDvdCounts(tables: DvdBackupTables): DvdTableCounts {
     dvd_members: tables.dvd_members.length,
     dvd_rooms: tables.dvd_rooms.length,
     dvd_locations: tables.dvd_locations.length,
+    dvd_boxsets: tables.dvd_boxsets.length,
     dvd_items: tables.dvd_items.length,
     dvd_seasons: tables.dvd_seasons.length,
     dvd_watches: tables.dvd_watches.length,
@@ -512,6 +523,7 @@ export async function getPortalTableCounts(
       dvd_members: dvdRes.payload.dvd_members,
       dvd_rooms: dvdRes.payload.dvd_rooms,
       dvd_locations: dvdRes.payload.dvd_locations,
+      dvd_boxsets: dvdRes.payload.dvd_boxsets,
       dvd_items: dvdRes.payload.dvd_items,
       dvd_seasons: dvdRes.payload.dvd_seasons,
       dvd_watches: dvdRes.payload.dvd_watches,
@@ -620,6 +632,7 @@ export async function exportPortalBackup(
       dvd_members: dvdResult.payload.dvd_members,
       dvd_rooms: dvdResult.payload.dvd_rooms,
       dvd_locations: dvdResult.payload.dvd_locations,
+      dvd_boxsets: dvdResult.payload.dvd_boxsets,
       dvd_items: dvdResult.payload.dvd_items,
       dvd_seasons: dvdResult.payload.dvd_seasons,
       dvd_watches: dvdResult.payload.dvd_watches,
@@ -958,6 +971,10 @@ export function validateAndNormalizeDvdSection(raw: unknown): DvdBackupTables {
   const roomsRaw =
     raw.dvd_rooms === undefined ? [] : assertRowObjects(raw.dvd_rooms, 'dvd_rooms');
   const locationsRaw = assertRowObjects(raw.dvd_locations, 'dvd_locations');
+  const boxsetsRaw =
+    raw.dvd_boxsets === undefined
+      ? []
+      : assertRowObjects(raw.dvd_boxsets, 'dvd_boxsets');
   const itemsRaw = assertRowObjects(raw.dvd_items, 'dvd_items');
   const seasonsRaw = assertRowObjects(raw.dvd_seasons, 'dvd_seasons');
   const watchesRaw = assertRowObjects(raw.dvd_watches, 'dvd_watches');
@@ -1013,10 +1030,59 @@ export function validateAndNormalizeDvdSection(raw: unknown): DvdBackupTables {
     locationIds.add(id);
   });
 
+  const boxsetIds = new Set<string>();
+  boxsetsRaw.forEach((row, i) => {
+    const id = assertNonEmptyString(row, 'id', 'dvd_boxsets', i);
+    const locationId = assertOptionalString(row, 'location_id', 'dvd_boxsets', i);
+    assertFk(
+      locationIds,
+      locationId,
+      'dvd_boxsets',
+      'location_id',
+      'dvd_locations',
+      i,
+      false,
+    );
+    if (row.owner_member_ids !== undefined) {
+      if (!Array.isArray(row.owner_member_ids)) {
+        throw new Error(
+          `Champ invalide : dvd_boxsets[${i}].owner_member_ids doit être un tableau.`,
+        );
+      }
+      for (const entry of row.owner_member_ids) {
+        if (typeof entry !== 'string' || !entry.trim()) {
+          throw new Error(
+            `Champ invalide : dvd_boxsets[${i}].owner_member_ids contient une valeur invalide.`,
+          );
+        }
+        assertFk(
+          memberIds,
+          entry.trim(),
+          'dvd_boxsets',
+          'owner_member_ids',
+          'dvd_members',
+          i,
+          true,
+        );
+      }
+    }
+    boxsetIds.add(id);
+  });
+
   const itemIds = new Set<string>();
   itemsRaw.forEach((row, i) => {
     const id = assertNonEmptyString(row, 'id', 'dvd_items', i);
     assertNonEmptyString(row, 'title_fr', 'dvd_items', i);
+    const boxsetId = assertOptionalString(row, 'boxset_id', 'dvd_items', i);
+    assertFk(
+      boxsetIds,
+      boxsetId,
+      'dvd_items',
+      'boxset_id',
+      'dvd_boxsets',
+      i,
+      false,
+    );
     const locationId = assertOptionalString(row, 'location_id', 'dvd_items', i);
     assertFk(
       locationIds,
@@ -1077,6 +1143,16 @@ export function validateAndNormalizeDvdSection(raw: unknown): DvdBackupTables {
     assertFiniteNumber(row.season_number, 'season_number', 'dvd_seasons', i, {
       positive: true,
     });
+    if (
+      row.ownership_type !== undefined &&
+      row.ownership_type !== null &&
+      row.ownership_type !== 'physical' &&
+      row.ownership_type !== 'streaming_only'
+    ) {
+      throw new Error(
+        `Champ invalide : dvd_seasons[${i}].ownership_type doit valoir "physical", "streaming_only" ou null.`,
+      );
+    }
     const locationId = assertOptionalString(row, 'location_id', 'dvd_seasons', i);
     assertFk(
       locationIds,
@@ -1338,6 +1414,7 @@ export function validateAndNormalizeDvdSection(raw: unknown): DvdBackupTables {
     dvd_members: validated.dvd_members,
     dvd_rooms: validated.dvd_rooms,
     dvd_locations: validated.dvd_locations,
+    dvd_boxsets: validated.dvd_boxsets,
     dvd_items: validated.dvd_items,
     dvd_seasons: validated.dvd_seasons,
     dvd_watches: validated.dvd_watches,
@@ -1653,6 +1730,11 @@ function mergeDvdTables(
       incoming.dvd_locations,
       (r) => r.id,
     ),
+    dvd_boxsets: mergeRowsByKey(
+      existing.dvd_boxsets,
+      incoming.dvd_boxsets,
+      (r) => r.id,
+    ),
     dvd_items: mergeRowsByKey(
       existing.dvd_items,
       incoming.dvd_items,
@@ -1834,6 +1916,7 @@ export async function restorePortalBackup(
                 dvd_members: [],
                 dvd_rooms: [],
                 dvd_locations: [],
+                dvd_boxsets: [],
                 dvd_items: [],
                 dvd_seasons: [],
                 dvd_watches: [],
@@ -1850,6 +1933,7 @@ export async function restorePortalBackup(
             dvd_members: [],
             dvd_rooms: [],
             dvd_locations: [],
+            dvd_boxsets: [],
             dvd_items: [],
             dvd_seasons: [],
             dvd_watches: [],

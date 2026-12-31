@@ -10,6 +10,7 @@ import {
   CalendarPlus,
   Check,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Clock,
   Dices,
@@ -18,6 +19,7 @@ import {
   Film,
   Layers,
   ListPlus,
+  Loader2,
   MapPin,
   Pencil,
   RefreshCw,
@@ -31,20 +33,24 @@ import { getTodayLocalDate } from '@/lib/dates';
 import {
   addDvdItemToPermList,
   addDvdItemToTempList,
+  addMovieToDvdBoxset,
+  createDvdBoxsetFromExistingMovies,
   deleteDvdItem,
   deleteDvdWatch,
   deleteDvdWatches,
-  getDvdSnapshot,
+  detachMovieFromDvdBoxset,
   logDvdWatches,
   markSeasonWatched,
   removeDvdItemFromPermList,
   removeDvdItemFromTempList,
+  syncDvdBoxset,
   toggleEpisodeWatch,
   toggleRandomPoolItem,
   unmarkSeasonWatched,
   updateDvdItem,
   updateDvdItemOwnership,
   updateDvdSeasonOwners,
+  updateDvdSeasonOwnership,
   updateDvdSeasonPresence,
   updateDvdWatchReview,
 } from '@/lib/dvd/dataStore';
@@ -52,45 +58,49 @@ import {
   areOwnerListsEqual,
   buildWatchHistoryEntries,
   extractCatalogSuggestions,
+  findDvdItemsByTmdbId,
   formatDuration,
   formatFamilyRating,
   formatFrenchDateShort,
   formatLocationLabel,
   formatReadableDvdError,
   getEffectiveSeasonLocation,
+  getEffectiveSeasonOwnership,
   getEffectiveSeasonPresence,
-  getEpisodeWatches,
   getItemFamilyRating,
-  getMovieWatches,
   getSeasonMemberProgress,
-  getSeasonReviewWatches,
   getTodayWatchSession,
+  getWatchesForItemOrTmdb,
   hasPhysicalDataToResetOnStreamingSwitch,
+  rankDvdQuality,
   toggleOwnerMemberId,
 } from '@/lib/dvd/domain';
 import {
   DVD_PRESENCE_LABELS,
   DVD_STORAGE_KEYS,
+  type DvdBoxsetInput,
   type DvdItemInput,
-  type DvdItemWithDetails,
-  type DvdLocation,
   type DvdLogWatchPayload,
   type DvdMember,
   type DvdOwnershipType,
-  type DvdPermListWithDetails,
   type DvdPresenceStatus,
-  type DvdRandomPoolEntry,
-  type DvdRoom,
   type DvdSeason,
-  type DvdTempListWithDetails,
   type DvdWatch,
 } from '@/lib/dvd/types';
-import { supabaseConfigError } from '@/lib/supabase';
+import { useDvdSync } from '@/lib/dvd/useDvdSync';
 import { DvdEditModal } from './DvdEditModal';
 import { DvdEditWatchModal } from './DvdEditWatchModal';
 import { DvdInlineWatchLogger } from './DvdInlineWatchLogger';
 import { DvdLocationSelect } from './DvdLocationSelect';
+import {
+  DVD_OFFLINE_DISABLED_CLASS,
+  DVD_OFFLINE_WRITE_MESSAGE,
+  DvdOfflineBadge,
+  DvdOfflineNoCacheScreen,
+  DvdOfflineNoticeBanner,
+} from './DvdOfflineUi';
 import { DvdPoster } from './DvdPoster';
+import { DvdDetailPageSkeleton } from './DvdSkeletons';
 import { DvdStarRating } from './DvdStarRating';
 import { DvdVisualLocationPicker } from './DvdVisualLocationPicker';
 
@@ -110,17 +120,51 @@ interface DvdDetailPageClientProps {
 export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
   const router = useRouter();
 
-  const [loading, setLoading] = useState(true);
-  const [initError, setInitError] = useState<string | null>(null);
+  const {
+    snapshot,
+    loading,
+    initError,
+    isOffline,
+    isSyncing,
+    lastSyncedAt,
+    runInit,
+    revalidate,
+    refreshAfterMutation,
+  } = useDvdSync();
 
-  const [members, setMembers] = useState<DvdMember[]>([]);
-  const [rooms, setRooms] = useState<DvdRoom[]>([]);
-  const [locations, setLocations] = useState<DvdLocation[]>([]);
-  const [items, setItems] = useState<DvdItemWithDetails[]>([]);
-  const [randomPool, setRandomPool] = useState<DvdRandomPoolEntry[]>([]);
-  const [tempLists, setTempLists] = useState<DvdTempListWithDetails[]>([]);
-  const [permLists, setPermLists] = useState<DvdPermListWithDetails[]>([]);
-  const [activeMemberId, setActiveMemberId] = useState('');
+  const [activeMemberId, setActiveMemberId] = useState(() => {
+    if (!snapshot || snapshot.members.length === 0) return '';
+    const storedMemberId =
+      typeof window !== 'undefined' &&
+      typeof window.localStorage?.getItem === 'function'
+        ? window.localStorage.getItem(DVD_STORAGE_KEYS.activeMemberId)
+        : null;
+    const match = snapshot.members.find((m) => m.id === storedMemberId);
+    return match?.id ?? snapshot.members[0]?.id ?? '';
+  });
+
+  const members = useMemo(() => snapshot?.members ?? [], [snapshot]);
+  const rooms = useMemo(() => snapshot?.rooms ?? [], [snapshot]);
+  const locations = useMemo(() => snapshot?.locations ?? [], [snapshot]);
+  const boxsets = useMemo(() => snapshot?.boxsets ?? [], [snapshot]);
+  const items = useMemo(() => snapshot?.items ?? [], [snapshot]);
+  const randomPool = useMemo(() => snapshot?.randomPool ?? [], [snapshot]);
+  const tempLists = useMemo(() => snapshot?.tempLists ?? [], [snapshot]);
+  const permLists = useMemo(() => snapshot?.permLists ?? [], [snapshot]);
+
+  useEffect(() => {
+    if (!snapshot || snapshot.members.length === 0) return;
+    setActiveMemberId((prev) => {
+      if (prev && snapshot.members.some((m) => m.id === prev)) return prev;
+      const storedMemberId =
+        typeof window !== 'undefined' &&
+        typeof window.localStorage?.getItem === 'function'
+          ? window.localStorage.getItem(DVD_STORAGE_KEYS.activeMemberId)
+          : null;
+      const match = snapshot.members.find((m) => m.id === storedMemberId);
+      return match?.id ?? snapshot.members[0]?.id ?? '';
+    });
+  }, [snapshot]);
 
   // UI state
   const [isEditOpen, setIsEditOpen] = useState(false);
@@ -145,6 +189,8 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
   );
   const [locDraftSourceNote, setLocDraftSourceNote] = useState('');
   const [confirmSwitchToStreaming, setConfirmSwitchToStreaming] =
+    useState(false);
+  const [confirmBoxsetLocationSync, setConfirmBoxsetLocationSync] =
     useState(false);
 
   // Inline watch loggers (movies, seasons, episodes)
@@ -204,57 +250,8 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
   }, []);
 
   const refreshSnapshot = useCallback(async () => {
-    const snapshot = await getDvdSnapshot();
-    setMembers(snapshot.members);
-    setRooms(snapshot.rooms);
-    setLocations(snapshot.locations);
-    setItems(snapshot.items);
-    setRandomPool(snapshot.randomPool);
-    setTempLists(snapshot.tempLists);
-    setPermLists(snapshot.permLists);
-    setActiveMemberId((prev) => {
-      if (prev && snapshot.members.some((m) => m.id === prev)) return prev;
-      return snapshot.members[0]?.id ?? '';
-    });
-  }, []);
-
-  const runInit = useCallback(async () => {
-    setLoading(true);
-    setInitError(null);
-    if (supabaseConfigError) {
-      setInitError(supabaseConfigError);
-      setLoading(false);
-      return;
-    }
-    try {
-      const snapshot = await getDvdSnapshot();
-      setMembers(snapshot.members);
-      setRooms(snapshot.rooms);
-      setLocations(snapshot.locations);
-      setItems(snapshot.items);
-      setRandomPool(snapshot.randomPool);
-      setTempLists(snapshot.tempLists);
-      setPermLists(snapshot.permLists);
-
-      const storedMemberId =
-        typeof window !== 'undefined' &&
-        typeof window.localStorage?.getItem === 'function'
-          ? window.localStorage.getItem(DVD_STORAGE_KEYS.activeMemberId)
-          : null;
-      const match = snapshot.members.find((m) => m.id === storedMemberId);
-      setActiveMemberId(match?.id ?? snapshot.members[0]?.id ?? '');
-    } catch (err) {
-      const readable = formatReadableDvdError(err);
-      console.warn('[DVDthèque] Detail init error:', readable);
-      setInitError(readable);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void runInit();
-  }, [runInit]);
+    await refreshAfterMutation();
+  }, [refreshAfterMutation]);
 
   const handleBack = useCallback(() => {
     if (
@@ -309,13 +306,119 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
     activeMember && poolMemberIds.includes(activeMember.id),
   );
 
+  const otherCopies = useMemo(() => {
+    if (!item) return [];
+    return [...findDvdItemsByTmdbId(items, item.tmdb_id, item.id)].sort(
+      (a, b) =>
+        rankDvdQuality(b) - rankDvdQuality(a) ||
+        a.title_fr.localeCompare(b.title_fr, 'fr'),
+    );
+  }, [item, items]);
+
+  const currentBoxset = useMemo(() => {
+    if (!item?.boxset_id) return null;
+    return boxsets.find((b) => b.id === item.boxset_id) ?? null;
+  }, [item?.boxset_id, boxsets]);
+
+  const boxsetMovies = useMemo(() => {
+    if (!item?.boxset_id) return [];
+    return items.filter(
+      (it) => it.media_type === 'movie' && it.boxset_id === item.boxset_id,
+    );
+  }, [item?.boxset_id, items]);
+
+  const otherBoxsetMovies = useMemo(() => {
+    if (!item?.boxset_id) return [];
+    return boxsetMovies
+      .filter((it) => it.id !== item.id)
+      .sort(
+        (a, b) =>
+          (a.year ?? 9999) - (b.year ?? 9999) ||
+          a.title_fr.localeCompare(b.title_fr, 'fr'),
+      );
+  }, [item?.boxset_id, item?.id, boxsetMovies]);
+
+  const allWatches = useMemo(
+    () => items.flatMap((it) => it.watches),
+    [items],
+  );
+
+  const sharedWatches = useMemo(
+    () => (item ? getWatchesForItemOrTmdb(item, items, allWatches) : []),
+    [item, items, allWatches],
+  );
+
+  const seasonNumberById = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!item) return map;
+    for (const s of item.seasons) {
+      map.set(s.id, s.season_number);
+    }
+    for (const other of otherCopies) {
+      for (const s of other.seasons) {
+        map.set(s.id, s.season_number);
+      }
+    }
+    return map;
+  }, [item, otherCopies]);
+
   // Handlers
   const handleSaveItem = useCallback(
-    async (id: string, input: DvdItemInput) => {
+    async (
+      id: string,
+      input: DvdItemInput,
+      options?: {
+        syncBoxset?: boolean;
+        boxsetName?: string | null;
+        boxsetToAdd?: string[];
+        boxsetToRemove?: string[];
+        detachCurrentFromBoxset?: boolean;
+      },
+    ) => {
       try {
         await updateDvdItem(id, input);
+        if (item?.boxset_id && !options?.detachCurrentFromBoxset) {
+          const patch: Partial<DvdBoxsetInput> = {};
+          if (options?.syncBoxset) {
+            patch.format = input.format;
+            patch.barcode = input.barcode ?? null;
+            patch.location_id = input.location_id ?? null;
+            patch.shelf_level = input.location_id
+              ? (input.shelf_level ?? null)
+              : null;
+            patch.owner_member_ids = input.owner_member_ids ?? [];
+          }
+          if (options?.boxsetName !== undefined) {
+            patch.name = options.boxsetName;
+          }
+          if (Object.keys(patch).length > 0) {
+            await syncDvdBoxset(item.boxset_id, patch);
+          }
+          // Ordre critique : toAdd avant toRemove pour éviter la dissolution prématurée
+          // lors d'un remplacement de film dans un coffret de 2 films.
+          for (const movieId of options?.boxsetToAdd ?? []) {
+            await addMovieToDvdBoxset(item.boxset_id, movieId);
+          }
+          for (const movieId of options?.boxsetToRemove ?? []) {
+            await detachMovieFromDvdBoxset(movieId);
+          }
+        }
         await refreshSnapshot();
         notify(`« ${input.title_fr} » mis à jour.`);
+      } catch (err) {
+        notify(formatReadableDvdError(err), 'error');
+        throw err;
+      }
+    },
+    [item?.boxset_id, refreshSnapshot, notify],
+  );
+
+  const handleCreateBoxsetFromMovies = useCallback(
+    async (boxsetInput: DvdBoxsetInput, movieIds: string[]) => {
+      try {
+        await createDvdBoxsetFromExistingMovies(boxsetInput, movieIds);
+        await refreshSnapshot();
+        notify('Coffret créé.');
       } catch (err) {
         notify(formatReadableDvdError(err), 'error');
         throw err;
@@ -433,14 +536,18 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
   const cancelLocationEditor = () => {
     setEditingLocation(false);
     setConfirmSwitchToStreaming(false);
+    setConfirmBoxsetLocationSync(false);
   };
 
-  const performSaveLocation = async () => {
+  const performSaveLocation = async (syncBoxsetLocation = false) => {
     if (!item) return;
     setBusy(true);
     try {
       if (locDraftOwnership === 'streaming_only') {
         const switchingFromPhysical = item.ownership_type === 'physical';
+        if (switchingFromPhysical && item.boxset_id) {
+          await detachMovieFromDvdBoxset(item.id);
+        }
         await updateDvdItemOwnership(item.id, {
           ownership_type: 'streaming_only',
           source_note: locDraftSourceNote.trim() || null,
@@ -451,17 +558,28 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
         }
       } else {
         const wasPhysical = item.ownership_type === 'physical';
-        await updateDvdItemOwnership(item.id, {
-          ownership_type: 'physical',
-          source_note: null,
-          location_id: locDraftLocationId || null,
-          shelf_level: locDraftLocationId ? locDraftShelfLevel : null,
-          preserve_presence: wasPhysical,
-        });
+        if (syncBoxsetLocation && item.boxset_id) {
+          await syncDvdBoxset(item.boxset_id, {
+            location_id: locDraftLocationId || null,
+            shelf_level: locDraftLocationId ? locDraftShelfLevel : null,
+          });
+        } else {
+          await updateDvdItemOwnership(item.id, {
+            ownership_type: 'physical',
+            source_note: null,
+            location_id: locDraftLocationId || null,
+            shelf_level: locDraftLocationId ? locDraftShelfLevel : null,
+            preserve_presence: wasPhysical,
+          });
+        }
       }
       await refreshSnapshot();
       setEditingLocation(false);
-      notify('Localisation enregistrée.');
+      notify(
+        syncBoxsetLocation
+          ? 'Localisation appliquée à tout le coffret.'
+          : 'Localisation enregistrée.',
+      );
     } catch (err) {
       notify(formatReadableDvdError(err), 'error');
     } finally {
@@ -474,9 +592,19 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
     if (
       item.ownership_type === 'physical' &&
       locDraftOwnership === 'streaming_only' &&
-      hasPhysicalDataToResetOnStreamingSwitch(item)
+      (hasPhysicalDataToResetOnStreamingSwitch(item) || Boolean(item.boxset_id))
     ) {
       setConfirmSwitchToStreaming(true);
+      return;
+    }
+    if (
+      item.boxset_id &&
+      locDraftOwnership === 'physical' &&
+      ((locDraftLocationId || null) !== (item.location_id ?? null) ||
+        (locDraftLocationId ? locDraftShelfLevel : null) !==
+          (item.shelf_level ?? null))
+    ) {
+      setConfirmBoxsetLocationSync(true);
       return;
     }
     void performSaveLocation();
@@ -617,7 +745,9 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
       season.location_id !== null ||
       season.shelf_level !== null ||
       season.presence_status !== null;
-    setSeasonOverrideEnabled(hasAny);
+    setSeasonOverrideEnabled(
+      hasAny || item?.ownership_type === 'streaming_only',
+    );
     setSeasonLocId(season.location_id ?? '');
     setSeasonLevel(season.shelf_level ? String(season.shelf_level) : '');
     setSeasonStatus(season.presence_status ?? '');
@@ -702,19 +832,21 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
           <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
+              disabled={isOffline}
               aria-label="Modifier ce visionnage"
-              title="Modifier"
+              title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : 'Modifier'}
               onClick={() => setEditingWatchState({ watch: w, subtitle })}
-              className="rounded-lg p-1.5 text-[var(--text-secondary)] transition hover:bg-zinc-200 dark:hover:bg-zinc-100 dark:bg-zinc-900 hover:text-[var(--text-primary)]"
+              className={`rounded-lg p-1.5 text-[var(--text-secondary)] transition hover:bg-zinc-200 dark:hover:bg-zinc-100 dark:bg-zinc-900 hover:text-[var(--text-primary)] ${DVD_OFFLINE_DISABLED_CLASS}`}
             >
               <Pencil className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
+              disabled={isOffline}
               aria-label="Supprimer ce visionnage"
-              title="Supprimer"
+              title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : 'Supprimer'}
               onClick={() => setPendingDeleteWatch(w)}
-              className="rounded-lg p-1.5 text-[var(--text-muted)] transition hover:bg-red-500/10 hover:text-red-600 dark:text-red-400"
+              className={`rounded-lg p-1.5 text-[var(--text-muted)] transition hover:bg-red-500/10 hover:text-red-600 dark:text-red-400 ${DVD_OFFLINE_DISABLED_CLASS}`}
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
@@ -724,30 +856,8 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
     );
   };
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-[var(--bg-app)] text-[var(--text-primary)]">
-        <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[#f4f4f5]/85 dark:bg-[#09090b]/85 backdrop-blur-md safe-pt">
-          <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-3.5 py-2.5 md:px-6">
-            <button
-              type="button"
-              onClick={handleBack}
-              aria-label="Retour"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-zinc-700 dark:text-zinc-300 hover:border-[#f59e0b]/50 hover:text-[var(--text-primary)]"
-            >
-              <ArrowLeft className="h-4 w-4" />
-            </button>
-            <h1 className="min-w-0 flex-1 truncate text-center text-sm font-bold text-[var(--text-secondary)]">
-              Chargement…
-            </h1>
-            <div className="w-9 shrink-0" />
-          </div>
-        </header>
-        <div className="flex min-h-[60vh] items-center justify-center px-4 text-xs text-[var(--text-secondary)]">
-          Chargement de la fiche…
-        </div>
-      </div>
-    );
+  if (loading && !snapshot) {
+    return <DvdDetailPageSkeleton />;
   }
 
   if (initError) {
@@ -809,6 +919,16 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
     );
   }
 
+  if (isOffline && !snapshot) {
+    return (
+      <DvdOfflineNoCacheScreen
+        isSyncing={isSyncing}
+        onRetry={() => void runInit()}
+        onBack={() => router.push('/dvd')}
+      />
+    );
+  }
+
   if (!item) {
     return (
       <div className="min-h-screen bg-[var(--bg-app)] text-[var(--text-primary)]">
@@ -855,9 +975,14 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
     );
   }
 
-  const familyRating = getItemFamilyRating(item);
+  const familyRating = getItemFamilyRating({ watches: sharedWatches });
   const todayDate = getTodayLocalDate();
-  const movieWatches = item.media_type === 'movie' ? getMovieWatches(item) : [];
+  const movieWatches =
+    item.media_type === 'movie'
+      ? sharedWatches.filter(
+          (w) => w.season_id === null && w.episode_number === null,
+        )
+      : [];
   const movieWatchHistory =
     item.media_type === 'movie' ? buildWatchHistoryEntries(movieWatches) : [];
   const todayMovieSession = getTodayWatchSession(
@@ -887,11 +1012,27 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
           </h1>
 
           <div className="flex shrink-0 items-center gap-1.5">
+            {isOffline && (
+              <DvdOfflineBadge
+                compact
+                lastSyncedAt={lastSyncedAt}
+                isSyncing={isSyncing}
+                onRetrySync={revalidate}
+              />
+            )}
+            {!isOffline && isSyncing && snapshot && (
+              <Loader2
+                aria-label="Synchronisation en cours"
+                className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--text-muted)]"
+              />
+            )}
             <button
               type="button"
+              disabled={isOffline}
+              title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
               onClick={() => setIsEditOpen(true)}
               aria-label="Modifier"
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-zinc-800 dark:text-zinc-200 transition hover:border-[#f59e0b]/50 hover:text-[var(--text-primary)] active:scale-95 md:w-auto md:gap-1.5 md:px-3"
+              className={`flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-zinc-800 dark:text-zinc-200 transition hover:border-[#f59e0b]/50 hover:text-[var(--text-primary)] active:scale-95 md:w-auto md:gap-1.5 md:px-3 ${DVD_OFFLINE_DISABLED_CLASS}`}
             >
               <Edit3 className="h-4 w-4" />
               <span className="hidden text-xs font-semibold md:inline">
@@ -900,9 +1041,11 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
             </button>
             <button
               type="button"
+              disabled={isOffline}
+              title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
               onClick={() => setConfirmDelete(true)}
               aria-label="Supprimer"
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400 transition hover:bg-red-500/20 active:scale-95 md:w-auto md:gap-1.5 md:px-3"
+              className={`flex h-9 w-9 items-center justify-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400 transition hover:bg-red-500/20 active:scale-95 md:w-auto md:gap-1.5 md:px-3 ${DVD_OFFLINE_DISABLED_CLASS}`}
             >
               <Trash2 className="h-4 w-4" />
               <span className="hidden text-xs font-semibold md:inline">
@@ -915,6 +1058,7 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
 
       {/* Contenu principal responsive (1 col mobile / 2 cols desktop >= md) */}
       <main className="mx-auto w-full max-w-5xl px-4 pt-5 pb-[calc(env(safe-area-inset-bottom)+1rem)] md:px-6 md:pt-6">
+        {isOffline && <DvdOfflineNoticeBanner className="mb-4" />}
         <div className="grid grid-cols-1 gap-5 md:grid-cols-[280px_1fr] md:items-start md:gap-8">
           {/* Colonne gauche : affiche + bouton tirage (sticky sur desktop) */}
           <div className="flex flex-col items-center space-y-3 md:sticky md:top-20 md:self-start md:items-stretch">
@@ -930,9 +1074,10 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
             {activeMember && (
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || isOffline}
+                title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                 onClick={() => void handleToggleRandomPool()}
-                className={`flex w-full max-w-xs items-center justify-center gap-2 rounded-2xl border py-2.5 text-xs font-bold transition active:scale-[0.98] disabled:opacity-40 md:max-w-none ${
+                className={`flex w-full max-w-xs items-center justify-center gap-2 rounded-2xl border py-2.5 text-xs font-bold transition active:scale-[0.98] md:max-w-none ${DVD_OFFLINE_DISABLED_CLASS} ${
                   inActivePool
                     ? 'border-[#f59e0b] bg-[#f59e0b]/20 text-amber-800 dark:text-amber-200 hover:bg-[#f59e0b]/30'
                     : 'border-[#f59e0b]/60 bg-[#f59e0b] text-black hover:bg-amber-400'
@@ -957,9 +1102,11 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                 <div className="w-full max-w-xs space-y-2 md:max-w-none">
                   <button
                     type="button"
+                    disabled={isOffline}
+                    title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                     aria-expanded={listsSelectorOpen}
                     onClick={() => setListsSelectorOpen((v) => !v)}
-                    className={`flex w-full items-center justify-center gap-2 rounded-2xl border py-2.5 text-xs font-semibold transition active:scale-[0.98] ${
+                    className={`flex w-full items-center justify-center gap-2 rounded-2xl border py-2.5 text-xs font-semibold transition active:scale-[0.98] ${DVD_OFFLINE_DISABLED_CLASS} ${
                       listsSelectorOpen
                         ? 'border-zinc-500 bg-zinc-100 dark:bg-zinc-900 text-[var(--text-primary)]'
                         : 'border-[var(--border-subtle)] bg-[var(--bg-card)] text-zinc-700 dark:text-zinc-300 hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
@@ -997,7 +1144,7 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                   <span className="truncate">{list.name}</span>
                                   <input
                                     type="checkbox"
-                                    disabled={busy}
+                                    disabled={busy || isOffline}
                                     checked={checked}
                                     onChange={() =>
                                       void handleToggleTempListMembership(
@@ -1040,7 +1187,7 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                   <span className="truncate">{list.name}</span>
                                   <input
                                     type="checkbox"
-                                    disabled={busy}
+                                    disabled={busy || isOffline}
                                     checked={checked}
                                     onChange={() =>
                                       void handleTogglePermListMembership(
@@ -1276,8 +1423,10 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                     {!editingLocation && (
                       <button
                         type="button"
+                        disabled={isOffline}
+                        title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                         onClick={openLocationEditor}
-                        className="inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-[11px] font-semibold text-amber-700 transition hover:bg-amber-500/10 dark:text-amber-400"
+                        className={`inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-[11px] font-semibold text-amber-700 transition hover:bg-amber-500/10 dark:text-amber-400 ${DVD_OFFLINE_DISABLED_CLASS}`}
                       >
                         <Pencil className="h-3 w-3" />
                         Modifier
@@ -1434,7 +1583,8 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                         </button>
                         <button
                           type="button"
-                          disabled={busy || !isLocationDraftDirty}
+                          disabled={busy || !isLocationDraftDirty || isOffline}
+                          title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                           onClick={handleRequestSaveLocation}
                           className="flex flex-1 items-center justify-center gap-1.5 rounded-2xl bg-[#f59e0b] py-2.5 text-xs font-bold text-black transition disabled:cursor-not-allowed disabled:opacity-40"
                         >
@@ -1448,6 +1598,135 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
               );
             })()}
 
+            {/* Autre(s) exemplaire(s) dans la collection (même tmdb_id) */}
+            {otherCopies.length > 0 && (
+              <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
+                <p className="mb-2.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Autre(s) exemplaire(s) dans la collection ({otherCopies.length})
+                </p>
+                <div className="space-y-2">
+                  {otherCopies.map((other) => {
+                    const isOtherStreaming =
+                      other.ownership_type === 'streaming_only';
+                    const otherOwners = other.owner_member_ids
+                      .map((id) => memberMap.get(id))
+                      .filter((m): m is DvdMember => Boolean(m));
+                    const otherLocLabel = isOtherStreaming
+                      ? null
+                      : formatLocationLabel(
+                          other.location_id,
+                          other.shelf_level,
+                          locationMap,
+                          roomMap,
+                        );
+
+                    return (
+                      <Link
+                        key={other.id}
+                        href={`/dvd/${encodeURIComponent(other.id)}`}
+                        className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 transition hover:bg-zinc-50 dark:hover:bg-zinc-900/60 ${
+                          isOtherStreaming
+                            ? 'border-cyan-500/35 bg-cyan-500/5'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-surface)]'
+                        }`}
+                      >
+                        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-xs">
+                          {isOtherStreaming ? (
+                            <span className="inline-flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-cyan-800 dark:text-cyan-300">
+                              <Tv className="h-2.5 w-2.5 shrink-0" />
+                              Streaming
+                              {other.source_note ? ` · ${other.source_note}` : ''}
+                            </span>
+                          ) : (
+                            <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-card)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-primary)]">
+                              {other.format}
+                            </span>
+                          )}
+
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-0.5 text-[10px] font-medium text-zinc-800 dark:text-zinc-200">
+                            {otherOwners.length > 0 ? (
+                              <>
+                                {otherOwners.map((owner) => (
+                                  <span
+                                    key={owner.id}
+                                    className="h-2 w-2 shrink-0 rounded-full"
+                                    style={{ backgroundColor: owner.color }}
+                                  />
+                                ))}
+                                <span>
+                                  {otherOwners.map((o) => o.name).join(', ')}
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <span className="h-2 w-2 shrink-0 rounded-full bg-zinc-400 dark:bg-zinc-500" />
+                                <span>Famille / Commun</span>
+                              </>
+                            )}
+                          </span>
+
+                          {otherLocLabel && (
+                            <span className="inline-flex min-w-0 items-center gap-1 text-[11px] text-[var(--text-secondary)]">
+                              <MapPin className="h-3 w-3 shrink-0 text-amber-600 dark:text-amber-400" />
+                              <span className="truncate">{otherLocLabel}</span>
+                            </span>
+                          )}
+                        </div>
+
+                        <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+                      </Link>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {/* COFFRET (autres films liés au même coffret) */}
+            {item.boxset_id && otherBoxsetMovies.length > 0 && (
+              <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <p className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    <Layers className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                    Coffret
+                  </p>
+                  <span className="text-xs font-semibold text-[var(--text-primary)]">
+                    {currentBoxset?.name?.trim()
+                      ? currentBoxset.name.trim()
+                      : `Coffret · ${boxsetMovies.length} films`}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">
+                  {otherBoxsetMovies.map((other) => (
+                    <Link
+                      key={other.id}
+                      href={`/dvd/${encodeURIComponent(other.id)}`}
+                      className="group flex flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] transition hover:border-[#f59e0b]/60"
+                    >
+                      <div className="overflow-hidden">
+                        <DvdPoster
+                          posterUrl={other.poster_url}
+                          title={other.title_fr}
+                          mediaType="movie"
+                          year={other.year}
+                          compact
+                        />
+                      </div>
+                      <div className="p-2">
+                        <p className="line-clamp-2 text-[11px] font-semibold leading-tight text-[var(--text-primary)] group-hover:text-amber-800 dark:group-hover:text-amber-200">
+                          {other.title_fr}
+                        </p>
+                        {other.year && (
+                          <p className="mt-0.5 text-[10px] text-[var(--text-muted)]">
+                            {other.year}
+                          </p>
+                        )}
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              </section>
+            )}
+
             {/* Visionnage : FILM */}
             {item.media_type === 'movie' && (
               <div className="space-y-3">
@@ -1456,7 +1735,8 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || isOffline}
+                      title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                       aria-expanded={
                         !todayMovieSession.activeMemberHasTodayWatch &&
                         movieLoggerMode === 'today'
@@ -1476,7 +1756,7 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                           );
                         }
                       }}
-                      className={`inline-flex flex-1 items-center justify-center gap-2 rounded-2xl border py-3 text-sm font-bold transition active:scale-[0.98] disabled:opacity-40 ${
+                      className={`inline-flex flex-1 items-center justify-center gap-2 rounded-2xl border py-3 text-sm font-bold transition active:scale-[0.98] ${DVD_OFFLINE_DISABLED_CLASS} ${
                         todayMovieSession.activeMemberHasTodayWatch
                           ? 'border-[#f59e0b] bg-[#f59e0b]/20 text-amber-800 dark:text-amber-200 hover:bg-[#f59e0b]/30'
                           : 'border-[#f59e0b] bg-[#f59e0b] text-black hover:bg-amber-400'
@@ -1497,15 +1777,20 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
 
                     <button
                       type="button"
+                      disabled={isOffline}
                       aria-label="Ajouter un ancien visionnage"
-                      title="Ajouter un ancien visionnage"
+                      title={
+                        isOffline
+                          ? DVD_OFFLINE_WRITE_MESSAGE
+                          : 'Ajouter un ancien visionnage'
+                      }
                       aria-expanded={movieLoggerMode === 'past'}
                       onClick={() =>
                         setMovieLoggerMode((prev) =>
                           prev === 'past' ? null : 'past',
                         )
                       }
-                      className={`flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-2xl border transition active:scale-95 ${
+                      className={`flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-2xl border transition active:scale-95 ${DVD_OFFLINE_DISABLED_CLASS} ${
                         movieLoggerMode === 'past'
                           ? 'border-[var(--border-strong)] bg-zinc-100 dark:bg-zinc-900 text-[var(--text-primary)]'
                           : 'border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -1585,8 +1870,9 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                       {item.seasons.map((season) => {
                         const progress = getSeasonMemberProgress(
                           season,
-                          item.watches,
+                          sharedWatches,
                           activeMember?.id ?? '',
+                          seasonNumberById,
                         );
                         const pct =
                           progress.total > 0
@@ -1595,6 +1881,12 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                         const expanded = expandedSeasonId === season.id;
                         const effLoc = getEffectiveSeasonLocation(item, season);
                         const effPres = getEffectiveSeasonPresence(item, season);
+                        const effOwnership = getEffectiveSeasonOwnership(
+                          item,
+                          season,
+                        );
+                        const isSeasonStreaming =
+                          effOwnership === 'streaming_only';
                         const mainOwners = item.owner_member_ids
                           .map((id) => memberMap.get(id))
                           .filter((m): m is DvdMember => Boolean(m));
@@ -1615,10 +1907,15 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
 
                         const watchedEpSet = new Set<number>();
                         if (activeMember) {
-                          for (const w of item.watches) {
+                          for (const w of sharedWatches) {
+                            const matchesSeason =
+                              w.season_id === season.id ||
+                              (w.season_id !== null &&
+                                seasonNumberById.get(w.season_id) ===
+                                  season.season_number);
                             if (
                               w.member_id === activeMember.id &&
-                              w.season_id === season.id &&
+                              matchesSeason &&
                               w.episode_number !== null
                             ) {
                               watchedEpSet.add(w.episode_number);
@@ -1664,22 +1961,40 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                         .join(', ')}
                                     </span>
                                   )}
-                                  {effPres.presence_status !== 'on_shelf' && (
-                                    <span
-                                      className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
-                                        effPres.presence_status === 'missing'
-                                          ? 'bg-red-500/20 text-red-700 dark:text-red-300'
-                                          : 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
-                                      }`}
-                                    >
-                                      {effPres.presence_status === 'missing'
-                                        ? 'Manquante'
-                                        : `Prêtée${
-                                            effPres.loaned_to
-                                              ? ` · ${effPres.loaned_to}`
-                                              : ''
-                                          }`}
+                                  {isSeasonStreaming ? (
+                                    <span className="inline-flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-cyan-800 dark:text-cyan-300">
+                                      <Tv className="h-2.5 w-2.5 shrink-0" />
+                                      Streaming
                                     </span>
+                                  ) : (
+                                    <>
+                                      <span className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-card)] px-1.5 py-0.5 text-[9px] font-medium text-[var(--text-secondary)]">
+                                        <MapPin className="h-2.5 w-2.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                                        {formatLocationLabel(
+                                          effLoc.location_id,
+                                          effLoc.shelf_level,
+                                          locationMap,
+                                          roomMap,
+                                        )}
+                                      </span>
+                                      {effPres.presence_status !== 'on_shelf' && (
+                                        <span
+                                          className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
+                                            effPres.presence_status === 'missing'
+                                              ? 'bg-red-500/20 text-red-700 dark:text-red-300'
+                                              : 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
+                                          }`}
+                                        >
+                                          {effPres.presence_status === 'missing'
+                                            ? 'Manquante'
+                                            : `Prêtée${
+                                                effPres.loaned_to
+                                                  ? ` · ${effPres.loaned_to}`
+                                                  : ''
+                                              }`}
+                                        </span>
+                                      )}
+                                    </>
                                   )}
                                 </div>
                                 <div className="mt-1.5 flex items-center gap-2">
@@ -1703,6 +2018,107 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
 
                             {expanded && (
                               <div className="space-y-3 border-t border-[var(--border-subtle)] p-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-2">
+                                  <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                                    Possession S{season.season_number}
+                                  </span>
+                                  <div
+                                    role="group"
+                                    aria-label={`Possession de la saison ${season.season_number}`}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5"
+                                  >
+                                    <button
+                                      type="button"
+                                      disabled={busy || isOffline}
+                                      title={
+                                        isOffline
+                                          ? DVD_OFFLINE_WRITE_MESSAGE
+                                          : undefined
+                                      }
+                                      aria-pressed={!isSeasonStreaming}
+                                      onClick={() => {
+                                        if (!isSeasonStreaming || isOffline) return;
+                                        void (async () => {
+                                          setBusy(true);
+                                          try {
+                                            await updateDvdSeasonOwnership(
+                                              season.id,
+                                              { ownership_type: 'physical' },
+                                            );
+                                            await refreshSnapshot();
+                                            notify(
+                                              `Saison ${season.season_number} passée en physique.`,
+                                            );
+                                          } catch (err) {
+                                            notify(
+                                              formatReadableDvdError(err),
+                                              'error',
+                                            );
+                                          } finally {
+                                            setBusy(false);
+                                          }
+                                        })();
+                                      }}
+                                      className={`rounded-md px-2.5 py-1 text-[10px] font-semibold transition disabled:opacity-50 ${
+                                        !isSeasonStreaming
+                                          ? 'bg-[#f59e0b]/25 text-amber-800 dark:text-amber-200'
+                                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                                      }`}
+                                    >
+                                      Physique
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busy || isOffline}
+                                      title={
+                                        isOffline
+                                          ? DVD_OFFLINE_WRITE_MESSAGE
+                                          : undefined
+                                      }
+                                      aria-pressed={isSeasonStreaming}
+                                      onClick={() => {
+                                        if (isSeasonStreaming || isOffline) return;
+                                        void (async () => {
+                                          setBusy(true);
+                                          try {
+                                            await updateDvdSeasonOwnership(
+                                              season.id,
+                                              {
+                                                ownership_type:
+                                                  'streaming_only',
+                                              },
+                                            );
+                                            if (
+                                              editingSeasonLocId === season.id
+                                            ) {
+                                              setEditingSeasonLocId(null);
+                                            }
+                                            await refreshSnapshot();
+                                            notify(
+                                              `Saison ${season.season_number} passée en streaming.`,
+                                            );
+                                          } catch (err) {
+                                            notify(
+                                              formatReadableDvdError(err),
+                                              'error',
+                                            );
+                                          } finally {
+                                            setBusy(false);
+                                          }
+                                        })();
+                                      }}
+                                      className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[10px] font-semibold transition disabled:opacity-50 ${
+                                        isSeasonStreaming
+                                          ? 'bg-cyan-500/20 text-cyan-800 dark:text-cyan-200'
+                                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                                      }`}
+                                    >
+                                      <Tv className="h-2.5 w-2.5 shrink-0" />
+                                      Streaming
+                                    </button>
+                                  </div>
+                                </div>
+
                                 {members.length > 0 && (
                                   <div className="w-full min-w-0 space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-2">
                                     <span className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
@@ -1715,13 +2131,19 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                     >
                                       <button
                                         type="button"
-                                        disabled={busy}
+                                        disabled={busy || isOffline}
+                                        title={
+                                          isOffline
+                                            ? DVD_OFFLINE_WRITE_MESSAGE
+                                            : undefined
+                                        }
                                         aria-pressed={
                                           season.owner_member_ids.length === 0
                                         }
                                         onClick={() => {
                                           if (
-                                            season.owner_member_ids.length === 0
+                                            season.owner_member_ids.length === 0 ||
+                                            isOffline
                                           )
                                             return;
                                           void (async () => {
@@ -1762,9 +2184,15 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                           <button
                                             key={m.id}
                                             type="button"
-                                            disabled={busy}
+                                            disabled={busy || isOffline}
+                                            title={
+                                              isOffline
+                                                ? DVD_OFFLINE_WRITE_MESSAGE
+                                                : undefined
+                                            }
                                             aria-pressed={active}
                                             onClick={() => {
+                                              if (isOffline) return;
                                               const toggled =
                                                 toggleOwnerMemberId(
                                                   season.owner_member_ids,
@@ -1824,7 +2252,14 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                     <button
                                       type="button"
                                       disabled={
-                                        busy || progress.watched >= progress.total
+                                        busy ||
+                                        isOffline ||
+                                        progress.watched >= progress.total
+                                      }
+                                      title={
+                                        isOffline
+                                          ? DVD_OFFLINE_WRITE_MESSAGE
+                                          : undefined
                                       }
                                       onClick={() =>
                                         void handleMarkSeasonWatched(
@@ -1832,12 +2267,18 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                           season.episode_count,
                                         )
                                       }
-                                      className="flex-1 rounded-xl bg-[#f59e0b] py-1.5 text-[11px] font-bold text-black disabled:opacity-40"
+                                      className={`flex-1 rounded-xl bg-[#f59e0b] py-1.5 text-[11px] font-bold text-black ${DVD_OFFLINE_DISABLED_CLASS}`}
                                     >
                                       Tout marquer vu
                                     </button>
                                     <button
                                       type="button"
+                                      disabled={isOffline}
+                                      title={
+                                        isOffline
+                                          ? DVD_OFFLINE_WRITE_MESSAGE
+                                          : undefined
+                                      }
                                       aria-expanded={
                                         seasonLogger?.seasonId === season.id &&
                                         seasonLogger.mode === 'today'
@@ -1853,15 +2294,20 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                               },
                                         )
                                       }
-                                      className="inline-flex items-center gap-1 rounded-xl border border-[#f59e0b]/45 bg-[#f59e0b]/15 px-3 py-1.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200"
+                                      className={`inline-flex items-center gap-1 rounded-xl border border-[#f59e0b]/45 bg-[#f59e0b]/15 px-3 py-1.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200 ${DVD_OFFLINE_DISABLED_CLASS}`}
                                     >
                                       <Star className="h-3 w-3" />
                                       Noter la saison
                                     </button>
                                     <button
                                       type="button"
+                                      disabled={isOffline}
                                       aria-label="Ajouter un ancien visionnage"
-                                      title="Ajouter un ancien visionnage"
+                                      title={
+                                        isOffline
+                                          ? DVD_OFFLINE_WRITE_MESSAGE
+                                          : 'Ajouter un ancien visionnage'
+                                      }
                                       aria-expanded={
                                         seasonLogger?.seasonId === season.id &&
                                         seasonLogger.mode === 'past'
@@ -1877,7 +2323,7 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                               },
                                         )
                                       }
-                                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border transition ${
+                                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border transition ${DVD_OFFLINE_DISABLED_CLASS} ${
                                         seasonLogger?.seasonId === season.id &&
                                         seasonLogger.mode === 'past'
                                           ? 'border-[var(--border-strong)] bg-zinc-100 dark:bg-zinc-900 text-[var(--text-primary)]'
@@ -1889,13 +2335,18 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                     {progress.watched > 0 && (
                                       <button
                                         type="button"
-                                        disabled={busy}
+                                        disabled={busy || isOffline}
+                                        title={
+                                          isOffline
+                                            ? DVD_OFFLINE_WRITE_MESSAGE
+                                            : undefined
+                                        }
                                         onClick={() =>
                                           void handleUnmarkSeasonWatched(
                                             season.id,
                                           )
                                         }
-                                        className="rounded-xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 px-3 py-1.5 text-[11px] font-semibold text-zinc-700 dark:text-zinc-300"
+                                        className={`rounded-xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 px-3 py-1.5 text-[11px] font-semibold text-zinc-700 dark:text-zinc-300 ${DVD_OFFLINE_DISABLED_CLASS}`}
                                       >
                                         Tout décocher
                                       </button>
@@ -1920,7 +2371,17 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
 
                                 {(() => {
                                   const seasonReviews = buildWatchHistoryEntries(
-                                    getSeasonReviewWatches(item, season.id),
+                                    sharedWatches.filter((w) => {
+                                      const matchesSeason =
+                                        w.season_id === season.id ||
+                                        (w.season_id !== null &&
+                                          seasonNumberById.get(w.season_id) ===
+                                            season.season_number);
+                                      return (
+                                        matchesSeason &&
+                                        w.episode_number === null
+                                      );
+                                    }),
                                   );
                                   if (seasonReviews.length === 0) return null;
                                   return (
@@ -1942,10 +2403,18 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                     (_, i) => i + 1,
                                   ).map((epNum) => {
                                     const isWatched = watchedEpSet.has(epNum);
-                                    const epWatches = getEpisodeWatches(
-                                      item,
-                                      season.id,
-                                      epNum,
+                                    const epWatches = sharedWatches.filter(
+                                      (w) => {
+                                        const matchesSeason =
+                                          w.season_id === season.id ||
+                                          (w.season_id !== null &&
+                                            seasonNumberById.get(w.season_id) ===
+                                              season.season_number);
+                                        return (
+                                          matchesSeason &&
+                                          w.episode_number === epNum
+                                        );
+                                      },
                                     );
                                     const hasEpRating = epWatches.some(
                                       (w) => w.rating !== null,
@@ -1990,7 +2459,17 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                   (() => {
                                     const epNum = selectedEpisode.episodeNumber;
                                     const epEntries = buildWatchHistoryEntries(
-                                      getEpisodeWatches(item, season.id, epNum),
+                                      sharedWatches.filter((w) => {
+                                        const matchesSeason =
+                                          w.season_id === season.id ||
+                                          (w.season_id !== null &&
+                                            seasonNumberById.get(w.season_id) ===
+                                              season.season_number);
+                                        return (
+                                          matchesSeason &&
+                                          w.episode_number === epNum
+                                        );
+                                      }),
                                     );
                                     const isWatched = watchedEpSet.has(epNum);
                                     const activeLatestEpWatch =
@@ -2013,14 +2492,19 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                           <div className="flex items-center gap-1.5">
                                             <button
                                               type="button"
-                                              disabled={busy}
+                                              disabled={busy || isOffline}
+                                              title={
+                                                isOffline
+                                                  ? DVD_OFFLINE_WRITE_MESSAGE
+                                                  : undefined
+                                              }
                                               onClick={() =>
                                                 void handleToggleEpisodeWatch(
                                                   season.id,
                                                   epNum,
                                                 )
                                               }
-                                              className={`rounded-xl border px-2.5 py-1 text-[10px] font-bold ${
+                                              className={`rounded-xl border px-2.5 py-1 text-[10px] font-bold ${DVD_OFFLINE_DISABLED_CLASS} ${
                                                 isWatched
                                                   ? 'border-red-500/35 bg-red-500/10 text-red-700 dark:text-red-300'
                                                   : 'border-[#10b981]/50 bg-[#10b981]/15 text-emerald-700 dark:text-[#6ee7b7]'
@@ -2033,13 +2517,19 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                             {activeLatestEpWatch ? (
                                               <button
                                                 type="button"
+                                                disabled={isOffline}
+                                                title={
+                                                  isOffline
+                                                    ? DVD_OFFLINE_WRITE_MESSAGE
+                                                    : undefined
+                                                }
                                                 onClick={() =>
                                                   setEditingWatchState({
                                                     watch: activeLatestEpWatch,
                                                     subtitle: epSubtitle,
                                                   })
                                                 }
-                                                className="inline-flex items-center gap-1 rounded-xl bg-[#f59e0b] px-2.5 py-1 text-[10px] font-bold text-black"
+                                                className={`inline-flex items-center gap-1 rounded-xl bg-[#f59e0b] px-2.5 py-1 text-[10px] font-bold text-black ${DVD_OFFLINE_DISABLED_CLASS}`}
                                               >
                                                 <Pencil className="h-3 w-3" />
                                                 Modifier note
@@ -2047,6 +2537,12 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                             ) : (
                                               <button
                                                 type="button"
+                                                disabled={isOffline}
+                                                title={
+                                                  isOffline
+                                                    ? DVD_OFFLINE_WRITE_MESSAGE
+                                                    : undefined
+                                                }
                                                 onClick={() =>
                                                   setEpisodeLogger((prev) =>
                                                     prev?.seasonId ===
@@ -2062,7 +2558,7 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                                         },
                                                   )
                                                 }
-                                                className="inline-flex items-center gap-1 rounded-xl bg-[#f59e0b] px-2.5 py-1 text-[10px] font-bold text-black"
+                                                className={`inline-flex items-center gap-1 rounded-xl bg-[#f59e0b] px-2.5 py-1 text-[10px] font-bold text-black ${DVD_OFFLINE_DISABLED_CLASS}`}
                                               >
                                                 <Star className="h-3 w-3" />
                                                 Noter
@@ -2070,8 +2566,13 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                             )}
                                             <button
                                               type="button"
+                                              disabled={isOffline}
                                               aria-label="Ajouter un visionnage"
-                                              title="Ajouter un ancien visionnage"
+                                              title={
+                                                isOffline
+                                                  ? DVD_OFFLINE_WRITE_MESSAGE
+                                                  : 'Ajouter un ancien visionnage'
+                                              }
                                               onClick={() =>
                                                 setEpisodeLogger((prev) =>
                                                   prev?.seasonId ===
@@ -2087,7 +2588,7 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                                       },
                                                 )
                                               }
-                                              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border transition ${
+                                              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border transition ${DVD_OFFLINE_DISABLED_CLASS} ${
                                                 isEpLoggerOpen &&
                                                 episodeLogger.mode === 'past'
                                                   ? 'border-[var(--border-strong)] bg-zinc-100 dark:bg-zinc-900 text-[var(--text-primary)]'
@@ -2133,7 +2634,7 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                     );
                                   })()}
 
-                                {item.ownership_type === 'physical' && (
+                                {!isSeasonStreaming && (
                                   <div className="border-t border-[var(--border-subtle)] pt-2.5">
                                     {editingSeasonLocId !== season.id ? (
                                       <div className="flex items-center justify-between gap-2 text-[11px]">
@@ -2149,10 +2650,16 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                         </span>
                                         <button
                                           type="button"
+                                          disabled={isOffline}
+                                          title={
+                                            isOffline
+                                              ? DVD_OFFLINE_WRITE_MESSAGE
+                                              : undefined
+                                          }
                                           onClick={() =>
                                             openSeasonOverrideEditor(season)
                                           }
-                                          className="font-semibold text-amber-700 dark:text-[#f59e0b]"
+                                          className={`font-semibold text-amber-700 dark:text-[#f59e0b] ${DVD_OFFLINE_DISABLED_CLASS}`}
                                         >
                                           Lieu / prêt saison
                                         </button>
@@ -2267,13 +2774,18 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
                                           </button>
                                           <button
                                             type="button"
-                                            disabled={busy}
+                                            disabled={busy || isOffline}
+                                            title={
+                                              isOffline
+                                                ? DVD_OFFLINE_WRITE_MESSAGE
+                                                : undefined
+                                            }
                                             onClick={() =>
                                               void handleSaveSeasonOverride(
                                                 season.id,
                                               )
                                             }
-                                            className="flex-1 rounded-xl bg-[#f59e0b] py-1.5 text-[11px] font-bold text-black"
+                                            className={`flex-1 rounded-xl bg-[#f59e0b] py-1.5 text-[11px] font-bold text-black ${DVD_OFFLINE_DISABLED_CLASS}`}
                                           >
                                             OK
                                           </button>
@@ -2304,9 +2816,11 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
         locations={locations}
         members={members}
         existingItems={items}
+        boxsets={boxsets}
         suggestions={suggestions}
         onClose={() => setIsEditOpen(false)}
         onSave={handleSaveItem}
+        onCreateBoxsetFromMovies={handleCreateBoxsetFromMovies}
         onNotify={notify}
       />
 
@@ -2360,13 +2874,29 @@ export function DvdDetailPageClient({ itemId }: DvdDetailPageClientProps) {
         description={
           item.media_type === 'series'
             ? "L'emplacement, le statut de prêt/absence et les surcharges d'emplacement de toutes les saisons seront réinitialisés. L'historique des visionnages, les notes et les commentaires restent intacts."
-            : "L'emplacement et le statut de prêt/absence seront réinitialisés. L'historique des visionnages, les notes et les commentaires restent intacts."
+            : item.boxset_id
+              ? `Ce film sera détaché de son coffret${boxsetMovies.length <= 2 ? ' (qui sera automatiquement dissous)' : ''}. L'emplacement et le statut de prêt/absence seront réinitialisés. L'historique des visionnages, les notes et les commentaires restent intacts.`
+              : "L'emplacement et le statut de prêt/absence seront réinitialisés. L'historique des visionnages, les notes et les commentaires restent intacts."
         }
         confirmLabel="Passer en Streaming"
         onCancel={() => setConfirmSwitchToStreaming(false)}
         onConfirm={() => {
           setConfirmSwitchToStreaming(false);
           void performSaveLocation();
+        }}
+      />
+
+      <ConfirmDialog
+        open={confirmBoxsetLocationSync}
+        tone="amber"
+        title="Appliquer à tout le coffret ?"
+        description={`Ce film fait partie d'un coffret de ${boxsetMovies.length} film${boxsetMovies.length > 1 ? 's' : ''}. Appliquer cette modification d'emplacement à tout le coffret ?`}
+        confirmLabel="Appliquer au coffret"
+        cancelLabel="Annuler"
+        onCancel={() => setConfirmBoxsetLocationSync(false)}
+        onConfirm={() => {
+          setConfirmBoxsetLocationSync(false);
+          void performSaveLocation(true);
         }}
       />
 

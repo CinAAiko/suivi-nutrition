@@ -4,10 +4,14 @@ import assert from 'node:assert/strict';
 import {
   buildTmdbPosterUrl,
   evaluateTmdbConfidence,
+  extractTmdbFilePath,
   formatLanguageLabelFr,
+  isSamePosterUrl,
   mapTmdbDetails,
+  mapTmdbImagesResponse,
   mapTmdbSearchResult,
   pickPreferredPosterPath,
+  selectInitialPosterLanguage,
 } from '../tmdb/mapper';
 import { buildTmdbRequestConfig } from '../tmdb/server';
 import { findProbableDuplicate } from '../dvd/domain';
@@ -43,6 +47,7 @@ function makeExistingItem(overrides: Partial<DvdItem> = {}): DvdItem {
     location_id: 'loc-1',
     shelf_level: 2,
     shelf_order: null,
+    boxset_id: null,
     presence_status: 'on_shelf',
     loaned_to: null,
     loaned_at: null,
@@ -562,5 +567,166 @@ describe('Wishlist TMDB merge & duplicate detection', () => {
     assert.equal(drafts[2].selected, true);
     assert.equal(drafts[2].data.format_wanted, '4K');
     assert.equal(drafts[2].data.priority, 'high');
+  });
+});
+
+describe('TMDB images picker helpers', () => {
+  it('extracts TMDB file paths and compares poster URLs across sizes', () => {
+    assert.equal(
+      extractTmdbFilePath('https://image.tmdb.org/t/p/w500/abc123.jpg'),
+      '/abc123.jpg',
+    );
+    assert.equal(
+      extractTmdbFilePath('https://image.tmdb.org/t/p/w185/abc123.jpg'),
+      '/abc123.jpg',
+    );
+    assert.equal(
+      extractTmdbFilePath('https://example.com/poster.jpg'),
+      null,
+    );
+    assert.equal(
+      isSamePosterUrl(
+        'https://image.tmdb.org/t/p/w500/abc123.jpg',
+        'https://image.tmdb.org/t/p/w185/abc123.jpg',
+      ),
+      true,
+    );
+    assert.equal(
+      isSamePosterUrl(
+        'https://image.tmdb.org/t/p/w500/abc123.jpg',
+        'https://image.tmdb.org/t/p/w500/xyz789.jpg',
+      ),
+      false,
+    );
+    assert.equal(
+      isSamePosterUrl(
+        'https://example.com/a.jpg',
+        'https://example.com/a.jpg',
+      ),
+      true,
+    );
+    assert.equal(isSamePosterUrl(null, 'https://example.com/a.jpg'), false);
+  });
+
+  it('normalizes, deduplicates, sorts posters and orders languages (fr -> en -> null -> alpha FR)', () => {
+    const result = mapTmdbImagesResponse({
+      posters: [
+        {
+          file_path: '/de1.jpg',
+          iso_639_1: 'de',
+          vote_average: 5.0,
+          vote_count: 10,
+          width: 1000,
+          height: 1500,
+        },
+        {
+          file_path: '/fr-best.jpg',
+          iso_639_1: 'FR',
+          vote_average: 9.0,
+          vote_count: 5,
+          width: 2000,
+          height: 3000,
+        },
+        // Duplicate path ignored
+        {
+          file_path: '/fr-best.jpg',
+          iso_639_1: 'fr',
+          vote_average: 1.0,
+          vote_count: 1,
+        },
+        {
+          file_path: '/fr-tie.jpg',
+          iso_639_1: 'fr',
+          vote_average: 9.0,
+          vote_count: 20,
+          width: 1000,
+          height: 1500,
+        },
+        {
+          file_path: 'en1.jpg',
+          iso_639_1: 'en',
+          vote_average: 7.5,
+          vote_count: 50,
+          width: 1000,
+          height: 1500,
+        },
+        {
+          file_path: '/notext.jpg',
+          iso_639_1: null,
+          vote_average: 6.0,
+          vote_count: 3,
+          width: 1000,
+          height: 1500,
+        },
+        {
+          file_path: '/ja1.jpg',
+          iso_639_1: 'ja',
+          vote_average: 8.0,
+          vote_count: 12,
+          width: 1000,
+          height: 1500,
+        },
+      ],
+    });
+
+    assert.equal(result.posters.length, 6);
+    assert.equal(result.posters[0].file_path, '/fr-tie.jpg');
+    assert.equal(result.posters[1].file_path, '/fr-best.jpg');
+    assert.equal(result.posters[2].file_path, '/ja1.jpg');
+    assert.equal(
+      result.posters[0].thumb_url,
+      'https://image.tmdb.org/t/p/w185/fr-tie.jpg',
+    );
+    assert.equal(
+      result.posters[0].preview_url,
+      'https://image.tmdb.org/t/p/w500/fr-tie.jpg',
+    );
+    assert.equal(result.posters[3].file_path, '/en1.jpg');
+
+    assert.deepEqual(result.languages, [
+      { code: 'fr', label: 'Français (2)', count: 2 },
+      { code: 'en', label: 'Anglais (1)', count: 1 },
+      { code: 'null', label: 'Sans texte (1)', count: 1 },
+      { code: 'de', label: 'Allemand (1)', count: 1 },
+      { code: 'ja', label: 'Japonais (1)', count: 1 },
+    ]);
+  });
+
+  it('selects initial poster language with FR -> EN (with notice flag) -> null -> first available', () => {
+    assert.deepEqual(
+      selectInitialPosterLanguage([
+        { code: 'fr', label: 'Français (2)', count: 2 },
+        { code: 'en', label: 'Anglais (4)', count: 4 },
+      ]),
+      { code: 'fr', fallbackToEnglish: false },
+    );
+
+    assert.deepEqual(
+      selectInitialPosterLanguage([
+        { code: 'en', label: 'Anglais (4)', count: 4 },
+        { code: 'null', label: 'Sans texte (1)', count: 1 },
+      ]),
+      { code: 'en', fallbackToEnglish: true },
+    );
+
+    assert.deepEqual(
+      selectInitialPosterLanguage([
+        { code: 'null', label: 'Sans texte (3)', count: 3 },
+        { code: 'ja', label: 'Japonais (1)', count: 1 },
+      ]),
+      { code: 'null', fallbackToEnglish: false },
+    );
+
+    assert.deepEqual(
+      selectInitialPosterLanguage([
+        { code: 'ja', label: 'Japonais (2)', count: 2 },
+      ]),
+      { code: 'ja', fallbackToEnglish: false },
+    );
+
+    assert.deepEqual(selectInitialPosterLanguage([]), {
+      code: 'all',
+      fallbackToEnglish: false,
+    });
   });
 });

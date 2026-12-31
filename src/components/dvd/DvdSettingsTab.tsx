@@ -11,16 +11,24 @@ import {
   Layers,
   Lock,
   Plus,
+  RefreshCw,
   Save,
   SunMoon,
   Trash2,
   Upload,
   User,
   Users,
+  Wifi,
+  WifiOff,
 } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ThemeToggle } from '@/components/ThemeToggle';
-import { exportDvdData, validateDvdBackupPayload } from '@/lib/dvd/dataStore';
+import {
+  buildDvdBackupPayloadFromSnapshot,
+  dvdStorageMode,
+  exportDvdData,
+  validateDvdBackupPayload,
+} from '@/lib/dvd/dataStore';
 import { computeMemberCollectionStats } from '@/lib/dvd/domain';
 import {
   DVD_MEMBER_COLORS,
@@ -29,7 +37,14 @@ import {
   type DvdLocation,
   type DvdMember,
   type DvdRoom,
+  type DvdSnapshot,
 } from '@/lib/dvd/types';
+import {
+  DVD_OFFLINE_DISABLED_CLASS,
+  DVD_OFFLINE_WRITE_MESSAGE,
+  DvdOfflineNoticeBanner,
+  formatLastSyncDateTime,
+} from './DvdOfflineUi';
 
 interface DvdSettingsTabProps {
   items?: DvdItemWithDetails[];
@@ -38,6 +53,12 @@ interface DvdSettingsTabProps {
   onSelectActiveMember: (id: string) => void;
   rooms: DvdRoom[];
   locations: DvdLocation[];
+  isOffline?: boolean;
+  browserOnline?: boolean;
+  isSyncing?: boolean;
+  lastSyncedAt?: string | null;
+  onForceSync?: () => Promise<{ ok: boolean; message: string }>;
+  cachedSnapshot?: DvdSnapshot | null;
   onUpdateMember: (
     id: string,
     patch: { name: string; color: string },
@@ -72,6 +93,12 @@ export function DvdSettingsTab({
   onSelectActiveMember,
   rooms,
   locations,
+  isOffline = false,
+  browserOnline = true,
+  isSyncing = false,
+  lastSyncedAt = null,
+  onForceSync,
+  cachedSnapshot = null,
   onUpdateMember,
   onUpdateMemberWishlistPin,
   onCreateRoom,
@@ -289,7 +316,10 @@ export function DvdSettingsTab({
   const handleExportJson = async () => {
     setBusy(true);
     try {
-      const payload = await exportDvdData();
+      const payload =
+        isOffline && cachedSnapshot
+          ? buildDvdBackupPayloadFromSnapshot(cachedSnapshot)
+          : await exportDvdData();
       const blob = new Blob([JSON.stringify(payload, null, 2)], {
         type: 'application/json',
       });
@@ -302,7 +332,11 @@ export function DvdSettingsTab({
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      onNotify('Sauvegarde JSON exportée.');
+      onNotify(
+        isOffline
+          ? 'Sauvegarde JSON exportée depuis le cache local (sans wishlist).'
+          : 'Sauvegarde JSON exportée.',
+      );
     } catch (err) {
       onNotify(
         err instanceof Error ? err.message : 'Erreur lors de l’export.',
@@ -332,8 +366,78 @@ export function DvdSettingsTab({
     }
   };
 
+  const formattedLastSync = formatLastSyncDateTime(lastSyncedAt);
+
   return (
     <div className="space-y-4">
+      {isOffline && <DvdOfflineNoticeBanner />}
+
+      {/* Connexion & synchronisation (mode Supabase uniquement) */}
+      {dvdStorageMode === 'supabase' && (
+        <section className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 shadow-sm dark:shadow-none">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <span
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                  isOffline
+                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                    : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                }`}
+              >
+                {isOffline ? (
+                  <WifiOff className="h-4 w-4" />
+                ) : (
+                  <Wifi className="h-4 w-4" />
+                )}
+              </span>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-bold text-[var(--text-primary)]">
+                    Connexion &amp; synchro
+                  </h2>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                      isOffline
+                        ? 'border-amber-300/80 bg-amber-50 text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300'
+                        : 'border-emerald-300/80 bg-emerald-50 text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300'
+                    }`}
+                  >
+                    {isOffline ? 'Hors ligne' : 'En ligne'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-[var(--text-secondary)]">
+                  {formattedLastSync
+                    ? `Dernière synchro en cache : ${formattedLastSync}`
+                    : 'Aucune synchro en cache enregistrée'}
+                </p>
+              </div>
+            </div>
+
+            {onForceSync && (
+              <button
+                type="button"
+                disabled={isSyncing || !browserOnline}
+                title={
+                  !browserOnline
+                    ? 'Impossible de synchroniser hors ligne'
+                    : undefined
+                }
+                onClick={async () => {
+                  const res = await onForceSync();
+                  onNotify(res.message, res.ok ? 'success' : 'error');
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-2xl border border-[#f59e0b]/45 bg-[#f59e0b]/15 px-3.5 py-2 text-xs font-semibold text-amber-800 transition hover:bg-[#f59e0b]/25 dark:text-amber-200 ${DVD_OFFLINE_DISABLED_CLASS}`}
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`}
+                />
+                {isSyncing ? 'Synchro…' : 'Forcer la synchro'}
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
       {/* Compte actif (changement rapide -> redirection vers Collection) */}
       <section className="rounded-3xl border border-[#f59e0b]/40 bg-[var(--bg-card)] p-4">
         <div className="mb-3 flex items-center gap-2">
@@ -415,6 +519,8 @@ export function DvdSettingsTab({
                   />
                   <input
                     type="text"
+                    disabled={isOffline}
+                    title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                     value={draft.name}
                     onChange={(e) =>
                       setMemberDrafts((prev) => ({
@@ -422,13 +528,14 @@ export function DvdSettingsTab({
                         [member.id]: { ...draft, name: e.target.value },
                       }))
                     }
-                    className="min-w-0 flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5 text-[16px] text-[var(--text-primary)] focus:border-[#f59e0b] focus:outline-none"
+                    className={`min-w-0 flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5 text-[16px] text-[var(--text-primary)] focus:border-[#f59e0b] focus:outline-none ${DVD_OFFLINE_DISABLED_CLASS}`}
                   />
                   <button
                     type="button"
-                    disabled={!dirty || busy}
+                    disabled={!dirty || busy || isOffline}
+                    title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                     onClick={() => void handleSaveMember(member)}
-                    className="inline-flex h-[38px] items-center gap-1 rounded-xl bg-[#f59e0b] px-3 text-xs font-bold text-black disabled:opacity-35"
+                    className={`inline-flex h-[38px] items-center gap-1 rounded-xl bg-[#f59e0b] px-3 text-xs font-bold text-black ${DVD_OFFLINE_DISABLED_CLASS}`}
                   >
                     <Save className="h-3.5 w-3.5" />
                   </button>
@@ -439,6 +546,8 @@ export function DvdSettingsTab({
                     <button
                       key={hex}
                       type="button"
+                      disabled={isOffline}
+                      title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                       aria-label={`Couleur ${hex}`}
                       onClick={() =>
                         setMemberDrafts((prev) => ({
@@ -446,7 +555,7 @@ export function DvdSettingsTab({
                           [member.id]: { ...draft, color: hex },
                         }))
                       }
-                      className={`h-6 w-6 rounded-full border-2 transition ${
+                      className={`h-6 w-6 rounded-full border-2 transition ${DVD_OFFLINE_DISABLED_CLASS} ${
                         draft.color === hex
                           ? 'scale-110 border-white'
                           : 'border-transparent opacity-70 hover:opacity-100'
@@ -478,6 +587,8 @@ export function DvdSettingsTab({
                       type="password"
                       inputMode="numeric"
                       maxLength={4}
+                      disabled={isOffline}
+                      title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                       value={pinDrafts[member.id] ?? ''}
                       onChange={(e) => {
                         const digits = e.target.value
@@ -490,13 +601,16 @@ export function DvdSettingsTab({
                       }}
                       placeholder={member.wishlist_pin ? 'Nouveau PIN' : '••••'}
                       aria-label={`PIN Wishlist pour ${member.name}`}
-                      className="min-w-0 flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5 text-center font-mono text-[16px] tracking-[0.35em] text-[var(--text-primary)] placeholder:tracking-normal placeholder:text-[var(--text-muted)] focus:border-[#f59e0b] focus:outline-none"
+                      className={`min-w-0 flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5 text-center font-mono text-[16px] tracking-[0.35em] text-[var(--text-primary)] placeholder:tracking-normal placeholder:text-[var(--text-muted)] focus:border-[#f59e0b] focus:outline-none ${DVD_OFFLINE_DISABLED_CLASS}`}
                     />
                     <button
                       type="button"
                       disabled={
-                        busy || (pinDrafts[member.id] ?? '').length !== 4
+                        busy ||
+                        isOffline ||
+                        (pinDrafts[member.id] ?? '').length !== 4
                       }
+                      title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                       onClick={async () => {
                         const value = pinDrafts[member.id] ?? '';
                         if (value.length !== 4) return;
@@ -512,14 +626,15 @@ export function DvdSettingsTab({
                           setBusy(false);
                         }
                       }}
-                      className="inline-flex h-[38px] shrink-0 items-center rounded-xl bg-[#f59e0b] px-3 text-xs font-bold text-black disabled:opacity-35"
+                      className={`inline-flex h-[38px] shrink-0 items-center rounded-xl bg-[#f59e0b] px-3 text-xs font-bold text-black ${DVD_OFFLINE_DISABLED_CLASS}`}
                     >
                       Enregistrer
                     </button>
                     {member.wishlist_pin && (
                       <button
                         type="button"
-                        disabled={busy}
+                        disabled={busy || isOffline}
+                        title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                         onClick={async () => {
                           setBusy(true);
                           try {
@@ -533,7 +648,7 @@ export function DvdSettingsTab({
                             setBusy(false);
                           }
                         }}
-                        className="inline-flex h-[38px] shrink-0 items-center rounded-xl border border-red-500/30 bg-red-500/10 px-2.5 text-xs font-semibold text-red-700 dark:text-red-300 hover:bg-red-500/20 disabled:opacity-40"
+                        className={`inline-flex h-[38px] shrink-0 items-center rounded-xl border border-red-500/30 bg-red-500/10 px-2.5 text-xs font-semibold text-red-700 dark:text-red-300 hover:bg-red-500/20 ${DVD_OFFLINE_DISABLED_CLASS}`}
                       >
                         Retirer
                       </button>
@@ -648,17 +763,20 @@ export function DvdSettingsTab({
         <div className="mb-3 flex gap-2">
           <input
             type="text"
+            disabled={isOffline}
+            title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
             value={newRoomName}
             onChange={(e) => setNewRoomName(e.target.value)}
             placeholder="Ex. Salon, Bureau…"
-            className="min-w-0 flex-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#f59e0b] focus:outline-none"
+            className={`min-w-0 flex-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#f59e0b] focus:outline-none ${DVD_OFFLINE_DISABLED_CLASS}`}
           />
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || isOffline}
+            title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
             onClick={() => void handleAddRoom()}
             aria-label="Ajouter la pièce"
-            className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-2xl bg-[#f59e0b] text-black disabled:opacity-40"
+            className={`flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-2xl bg-[#f59e0b] text-black ${DVD_OFFLINE_DISABLED_CLASS}`}
           >
             <Plus className="h-5 w-5" />
           </button>
@@ -683,6 +801,8 @@ export function DvdSettingsTab({
                 >
                   <input
                     type="text"
+                    disabled={isOffline}
+                    title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                     value={draftName}
                     onChange={(e) =>
                       setRoomDrafts((prev) => ({
@@ -690,7 +810,7 @@ export function DvdSettingsTab({
                         [room.id]: e.target.value,
                       }))
                     }
-                    className="min-w-0 flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5 text-[16px] text-[var(--text-primary)] focus:border-[#f59e0b] focus:outline-none"
+                    className={`min-w-0 flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5 text-[16px] text-[var(--text-primary)] focus:border-[#f59e0b] focus:outline-none ${DVD_OFFLINE_DISABLED_CLASS}`}
                   />
                   <span className="shrink-0 text-[10px] text-[var(--text-muted)]">
                     {shelfCountInRoom} étag.
@@ -698,28 +818,31 @@ export function DvdSettingsTab({
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
-                      disabled={idx === 0 || busy}
+                      disabled={idx === 0 || busy || isOffline}
+                      title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                       aria-label="Monter la pièce"
                       onClick={() => void handleMoveRoom(idx, -1)}
-                      className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-zinc-700 dark:text-zinc-300 disabled:opacity-30"
+                      className={`flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-zinc-700 dark:text-zinc-300 ${DVD_OFFLINE_DISABLED_CLASS}`}
                     >
                       <ArrowUp className="h-3.5 w-3.5" />
                     </button>
                     <button
                       type="button"
-                      disabled={idx === rooms.length - 1 || busy}
+                      disabled={idx === rooms.length - 1 || busy || isOffline}
+                      title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                       aria-label="Descendre la pièce"
                       onClick={() => void handleMoveRoom(idx, 1)}
-                      className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-zinc-700 dark:text-zinc-300 disabled:opacity-30"
+                      className={`flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-zinc-700 dark:text-zinc-300 ${DVD_OFFLINE_DISABLED_CLASS}`}
                     >
                       <ArrowDown className="h-3.5 w-3.5" />
                     </button>
                     {dirty && (
                       <button
                         type="button"
-                        disabled={busy}
+                        disabled={busy || isOffline}
+                        title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                         onClick={() => void handleSaveRoom(room)}
-                        className="inline-flex h-8 items-center gap-1 rounded-xl bg-[#f59e0b] px-2.5 text-[11px] font-bold text-black"
+                        className={`inline-flex h-8 items-center gap-1 rounded-xl bg-[#f59e0b] px-2.5 text-[11px] font-bold text-black ${DVD_OFFLINE_DISABLED_CLASS}`}
                       >
                         <Save className="h-3 w-3" />
                         OK
@@ -727,10 +850,11 @@ export function DvdSettingsTab({
                     )}
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || isOffline}
+                      title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                       aria-label={`Supprimer ${room.name}`}
                       onClick={() => setRoomToDelete(room)}
-                      className="flex h-8 w-8 items-center justify-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400"
+                      className={`flex h-8 w-8 items-center justify-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400 ${DVD_OFFLINE_DISABLED_CLASS}`}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -762,9 +886,11 @@ export function DvdSettingsTab({
           {rooms.length > 0 && (
             <select
               aria-label="Pièce de la nouvelle étagère"
+              disabled={isOffline}
+              title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
               value={newLocRoomId}
               onChange={(e) => setNewLocRoomId(e.target.value)}
-              className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-[16px] text-[var(--text-primary)] focus:border-[#f59e0b] focus:outline-none"
+              className={`w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-[16px] text-[var(--text-primary)] focus:border-[#f59e0b] focus:outline-none ${DVD_OFFLINE_DISABLED_CLASS}`}
             >
               <option value="">Aucune pièce</option>
               {rooms.map((r) => (
@@ -777,27 +903,32 @@ export function DvdSettingsTab({
           <div className="grid grid-cols-[1fr_76px_auto] gap-2">
             <input
               type="text"
+              disabled={isOffline}
+              title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
               value={newLocName}
               onChange={(e) => setNewLocName(e.target.value)}
               placeholder="Ex. Bibliothèque TV"
-              className="min-w-0 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#f59e0b] focus:outline-none"
+              className={`min-w-0 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#f59e0b] focus:outline-none ${DVD_OFFLINE_DISABLED_CLASS}`}
             />
             <input
               type="number"
               inputMode="numeric"
               min={1}
+              disabled={isOffline}
+              title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
               value={newLocShelves}
               onChange={(e) => setNewLocShelves(e.target.value)}
               aria-label="Nombre d'étages"
               placeholder="Ét."
-              className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 text-center text-[16px] text-[var(--text-primary)] focus:border-[#f59e0b] focus:outline-none"
+              className={`rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 text-center text-[16px] text-[var(--text-primary)] focus:border-[#f59e0b] focus:outline-none ${DVD_OFFLINE_DISABLED_CLASS}`}
             />
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || isOffline}
+              title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
               onClick={() => void handleAddLocation()}
               aria-label="Ajouter l'étagère"
-              className="flex h-[42px] w-[42px] items-center justify-center rounded-2xl bg-[#f59e0b] text-black disabled:opacity-40"
+              className={`flex h-[42px] w-[42px] items-center justify-center rounded-2xl bg-[#f59e0b] text-black ${DVD_OFFLINE_DISABLED_CLASS}`}
             >
               <Plus className="h-5 w-5" />
             </button>
@@ -836,6 +967,8 @@ export function DvdSettingsTab({
                       <div className="grid grid-cols-[1fr_70px] gap-2">
                         <input
                           type="text"
+                          disabled={isOffline}
+                          title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                           value={draft.name}
                           onChange={(e) =>
                             setLocDrafts((prev) => ({
@@ -843,12 +976,14 @@ export function DvdSettingsTab({
                               [loc.id]: { ...draft, name: e.target.value },
                             }))
                           }
-                          className="min-w-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5 text-[16px] text-[var(--text-primary)] focus:border-[#f59e0b] focus:outline-none"
+                          className={`min-w-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5 text-[16px] text-[var(--text-primary)] focus:border-[#f59e0b] focus:outline-none ${DVD_OFFLINE_DISABLED_CLASS}`}
                         />
                         <input
                           type="number"
                           inputMode="numeric"
                           min={1}
+                          disabled={isOffline}
+                          title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                           aria-label="Étages"
                           value={draft.shelf_count}
                           onChange={(e) =>
@@ -860,13 +995,15 @@ export function DvdSettingsTab({
                               },
                             }))
                           }
-                          className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1.5 text-center text-[16px] text-[var(--text-primary)] focus:border-[#f59e0b] focus:outline-none"
+                          className={`w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1.5 text-center text-[16px] text-[var(--text-primary)] focus:border-[#f59e0b] focus:outline-none ${DVD_OFFLINE_DISABLED_CLASS}`}
                         />
                       </div>
 
                       {rooms.length > 0 && (
                         <select
                           aria-label={`Pièce de ${loc.name}`}
+                          disabled={isOffline}
+                          title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                           value={draft.room_id}
                           onChange={(e) =>
                             setLocDrafts((prev) => ({
@@ -874,7 +1011,7 @@ export function DvdSettingsTab({
                               [loc.id]: { ...draft, room_id: e.target.value },
                             }))
                           }
-                          className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5 text-[16px] text-zinc-800 dark:text-zinc-200 focus:border-[#f59e0b] focus:outline-none"
+                          className={`w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5 text-[16px] text-zinc-800 dark:text-zinc-200 focus:border-[#f59e0b] focus:outline-none ${DVD_OFFLINE_DISABLED_CLASS}`}
                         >
                           <option value="">Aucune pièce</option>
                           {rooms.map((r) => (
@@ -893,30 +1030,35 @@ export function DvdSettingsTab({
                         <div className="flex items-center gap-1">
                           <button
                             type="button"
-                            disabled={globalIdx <= 0 || busy}
+                            disabled={globalIdx <= 0 || busy || isOffline}
+                            title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                             aria-label="Monter"
                             onClick={() => void handleMoveLocation(loc.id, -1)}
-                            className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-zinc-700 dark:text-zinc-300 disabled:opacity-30"
+                            className={`flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-zinc-700 dark:text-zinc-300 ${DVD_OFFLINE_DISABLED_CLASS}`}
                           >
                             <ArrowUp className="h-3.5 w-3.5" />
                           </button>
                           <button
                             type="button"
                             disabled={
-                              globalIdx === locations.length - 1 || busy
+                              globalIdx === locations.length - 1 ||
+                              busy ||
+                              isOffline
                             }
+                            title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                             aria-label="Descendre"
                             onClick={() => void handleMoveLocation(loc.id, 1)}
-                            className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-zinc-700 dark:text-zinc-300 disabled:opacity-30"
+                            className={`flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-zinc-700 dark:text-zinc-300 ${DVD_OFFLINE_DISABLED_CLASS}`}
                           >
                             <ArrowDown className="h-3.5 w-3.5" />
                           </button>
                           {dirty && (
                             <button
                               type="button"
-                              disabled={busy}
+                              disabled={busy || isOffline}
+                              title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                               onClick={() => void handleSaveLocation(loc)}
-                              className="inline-flex h-8 items-center gap-1 rounded-xl bg-[#f59e0b] px-2.5 text-[11px] font-bold text-black"
+                              className={`inline-flex h-8 items-center gap-1 rounded-xl bg-[#f59e0b] px-2.5 text-[11px] font-bold text-black ${DVD_OFFLINE_DISABLED_CLASS}`}
                             >
                               <Save className="h-3 w-3" />
                               OK
@@ -924,10 +1066,11 @@ export function DvdSettingsTab({
                           )}
                           <button
                             type="button"
-                            disabled={busy}
+                            disabled={busy || isOffline}
+                            title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                             aria-label={`Supprimer ${loc.name}`}
                             onClick={() => setLocToDelete(loc)}
-                            className="flex h-8 w-8 items-center justify-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400"
+                            className={`flex h-8 w-8 items-center justify-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400 ${DVD_OFFLINE_DISABLED_CLASS}`}
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -966,9 +1109,10 @@ export function DvdSettingsTab({
           Sauvegarde &amp; Restauration (JSON)
         </h2>
         <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
-          Exporte ou restaure l&apos;intégralité des 13 tables{' '}
+          Exporte ou restaure l&apos;intégralité des 14 tables{' '}
           <code className="text-zinc-700 dark:text-zinc-300">dvd_*</code> (incluant{' '}
-          <code className="text-zinc-700 dark:text-zinc-300">dvd_rooms</code>, compatible Supabase
+          <code className="text-zinc-700 dark:text-zinc-300">dvd_rooms</code> et{' '}
+          <code className="text-zinc-700 dark:text-zinc-300">dvd_boxsets</code>, compatible Supabase
           et <code className="text-zinc-700 dark:text-zinc-300">localStorage</code>).
         </p>
 
@@ -985,9 +1129,10 @@ export function DvdSettingsTab({
 
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || isOffline}
+            title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 py-2.5 text-xs font-semibold text-zinc-800 dark:text-zinc-200"
+            className={`inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 py-2.5 text-xs font-semibold text-zinc-800 dark:text-zinc-200 ${DVD_OFFLINE_DISABLED_CLASS}`}
           >
             <Upload className="h-3.5 w-3.5" />
             Importer JSON
@@ -1034,7 +1179,7 @@ export function DvdSettingsTab({
         title="Restaurer la sauvegarde JSON ?"
         description={
           pendingBackup
-            ? `Cette action remplace toutes vos données DVDthèque actuelles par ${pendingBackup.dvd_items.length} œuvre(s), ${pendingBackup.dvd_rooms.length} pièce(s), ${pendingBackup.dvd_locations.length} étagère(s), ${pendingBackup.dvd_members.length} membre(s), ${pendingBackup.dvd_watches.length} visionnage(s) et ${pendingBackup.dvd_random_pool.length} entrée(s) du tirage famille.`
+            ? `Cette action remplace toutes vos données DVDthèque actuelles par ${pendingBackup.dvd_items.length} œuvre(s), ${pendingBackup.dvd_boxsets.length} coffret(s), ${pendingBackup.dvd_rooms.length} pièce(s), ${pendingBackup.dvd_locations.length} étagère(s), ${pendingBackup.dvd_members.length} membre(s), ${pendingBackup.dvd_watches.length} visionnage(s) et ${pendingBackup.dvd_random_pool.length} entrée(s) du tirage famille.`
             : ''
         }
         confirmLabel="Écraser & restaurer"

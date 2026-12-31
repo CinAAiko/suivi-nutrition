@@ -34,6 +34,11 @@ import {
   type DvdTempListWithDetails,
 } from '@/lib/dvd/types';
 import { DvdPoster } from './DvdPoster';
+import {
+  DVD_OFFLINE_DISABLED_CLASS,
+  DVD_OFFLINE_WRITE_MESSAGE,
+  DvdOfflineNoticeBanner,
+} from './DvdOfflineUi';
 
 interface DvdListsTabProps {
   items: DvdItemWithDetails[];
@@ -43,6 +48,7 @@ interface DvdListsTabProps {
   permLists: DvdPermListWithDetails[];
   activeMemberPoolItemIds: Set<string>;
   poolCountByItemId: Map<string, number>;
+  isOffline?: boolean;
   onToggleRandomPool: (itemId: string) => void;
   // Temporary lists handlers
   onCreateTempList: (input: {
@@ -73,6 +79,7 @@ export function DvdListsTab({
   permLists,
   activeMemberPoolItemIds,
   poolCountByItemId,
+  isOffline = false,
   onToggleRandomPool,
   onCreateTempList,
   onUpdateTempListSettings,
@@ -309,13 +316,15 @@ export function DvdListsTab({
 
           <button
             type="button"
+            disabled={isOffline}
             onClick={(e) => {
               e.stopPropagation();
+              if (isOffline) return;
               onRemove();
             }}
             aria-label={removeLabel}
-            title="Retirer de la liste"
-            className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full border border-white/15 bg-black/75 text-zinc-300 backdrop-blur-sm transition hover:border-red-500/60 hover:text-red-300"
+            title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : 'Retirer de la liste'}
+            className={`absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full border border-white/15 bg-black/75 text-zinc-300 backdrop-blur-sm transition hover:border-red-500/60 hover:text-red-300 ${DVD_OFFLINE_DISABLED_CLASS}`}
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -323,8 +332,11 @@ export function DvdListsTab({
           {activeMember && (
             <button
               type="button"
+              disabled={isOffline}
+              title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
               onClick={(e) => {
                 e.stopPropagation();
+                if (isOffline) return;
                 onToggleRandomPool(item.id);
               }}
               aria-label={
@@ -332,7 +344,7 @@ export function DvdListsTab({
                   ? `Retirer ${item.title_fr} du tirage`
                   : `Ajouter ${item.title_fr} au tirage`
               }
-              className={`absolute bottom-1.5 left-1.5 inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[9px] font-bold shadow backdrop-blur-sm transition active:scale-95 ${
+              className={`absolute bottom-1.5 left-1.5 inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[9px] font-bold shadow backdrop-blur-sm transition active:scale-95 ${DVD_OFFLINE_DISABLED_CLASS} ${
                 inActivePool
                   ? 'border-[#f59e0b] bg-[#f59e0b] text-black'
                   : 'border-white/20 bg-black/75 text-zinc-200 hover:border-[#f59e0b]/70 hover:text-amber-200'
@@ -387,7 +399,7 @@ export function DvdListsTab({
       >
         <Link
           href={`/dvd/${encodeURIComponent(item.id)}`}
-          className="w-16 shrink-0 overflow-hidden rounded-xl border border-[var(--border-subtle)] sm:w-20"
+          className="aspect-[2/3] w-16 shrink-0 self-start overflow-hidden rounded-xl border border-[var(--border-subtle)] sm:w-20"
         >
           <DvdPoster
             posterUrl={item.poster_url}
@@ -395,6 +407,7 @@ export function DvdListsTab({
             mediaType={item.media_type}
             year={item.year}
             compact
+            className="h-full w-full"
           />
         </Link>
 
@@ -440,13 +453,18 @@ export function DvdListsTab({
               {activeMember && (
                 <button
                   type="button"
-                  onClick={() => onToggleRandomPool(item.id)}
+                  disabled={isOffline}
+                  title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
+                  onClick={() => {
+                    if (isOffline) return;
+                    onToggleRandomPool(item.id);
+                  }}
                   aria-label={
                     inActivePool
                       ? `Retirer ${item.title_fr} du tirage`
                       : `Ajouter ${item.title_fr} au tirage`
                   }
-                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[10px] font-bold transition active:scale-95 ${
+                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[10px] font-bold transition active:scale-95 ${DVD_OFFLINE_DISABLED_CLASS} ${
                     inActivePool
                       ? 'border-[#f59e0b] bg-[#f59e0b] text-black'
                       : 'border-[var(--border-subtle)] bg-[var(--bg-card)] text-zinc-700 dark:text-zinc-300 hover:border-[#f59e0b]/70 hover:text-amber-800 dark:text-amber-200'
@@ -458,10 +476,11 @@ export function DvdListsTab({
               )}
               <button
                 type="button"
+                disabled={isOffline}
                 onClick={onRemove}
                 aria-label={removeLabel}
-                title="Retirer de la liste"
-                className="flex h-7 w-7 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:border-red-500/50 hover:text-red-700 dark:text-red-300"
+                title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : 'Retirer de la liste'}
+                className={`flex h-7 w-7 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:border-red-500/50 hover:text-red-700 dark:text-red-300 ${DVD_OFFLINE_DISABLED_CLASS}`}
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -486,6 +505,8 @@ export function DvdListsTab({
 
   return (
     <div className="mx-auto max-w-5xl space-y-4">
+      {isOffline && <DvdOfflineNoticeBanner />}
+
       {/* Sélecteur segmenté obligatoire : Temporaires vs Permanentes */}
       <div className="grid grid-cols-2 gap-1.5 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-1.5">
         <button
@@ -525,10 +546,12 @@ export function DvdListsTab({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
+              disabled={isOffline}
+              title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
               onClick={() =>
                 creatingTemp ? setCreatingTemp(false) : openCreateTemp()
               }
-              className="inline-flex items-center gap-1.5 rounded-2xl bg-[#f59e0b] px-4 py-2 text-xs font-bold text-black transition hover:bg-amber-400"
+              className={`inline-flex items-center gap-1.5 rounded-2xl bg-[#f59e0b] px-4 py-2 text-xs font-bold text-black transition hover:bg-amber-400 ${DVD_OFFLINE_DISABLED_CLASS}`}
             >
               <Plus className="h-4 w-4" />
               Nouvelle liste temporaire
@@ -717,10 +740,15 @@ export function DvdListsTab({
                         {isOwner && (
                           <button
                             type="button"
+                            disabled={isOffline}
                             onClick={() => openSettingsTemp(list)}
                             aria-label={`Paramètres de ${list.name}`}
-                            title="Paramètres de la liste"
-                            className={`flex h-9 w-9 items-center justify-center rounded-xl border transition ${
+                            title={
+                              isOffline
+                                ? DVD_OFFLINE_WRITE_MESSAGE
+                                : 'Paramètres de la liste'
+                            }
+                            className={`flex h-9 w-9 items-center justify-center rounded-xl border transition ${DVD_OFFLINE_DISABLED_CLASS} ${
                               settingsOpen
                                 ? 'border-[#f59e0b]/60 bg-[#f59e0b]/15 text-amber-700 dark:text-[#f59e0b]'
                                 : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -731,10 +759,15 @@ export function DvdListsTab({
                         )}
                         <button
                           type="button"
+                          disabled={isOffline}
                           onClick={() => setPendingDeleteTemp(list)}
                           aria-label={`Supprimer ${list.name}`}
-                          title="Supprimer la liste temporaire"
-                          className="flex h-9 w-9 items-center justify-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-500/20"
+                          title={
+                            isOffline
+                              ? DVD_OFFLINE_WRITE_MESSAGE
+                              : 'Supprimer la liste temporaire'
+                          }
+                          className={`flex h-9 w-9 items-center justify-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-500/20 ${DVD_OFFLINE_DISABLED_CLASS}`}
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
@@ -819,6 +852,8 @@ export function DvdListsTab({
                         <input
                           type="search"
                           inputMode="search"
+                          disabled={isOffline}
+                          title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                           value={rawQuery}
                           onChange={(e) =>
                             setTempSearchByList((prev) => ({
@@ -827,7 +862,7 @@ export function DvdListsTab({
                             }))
                           }
                           placeholder="Ajouter un film ou une série…"
-                          className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-2 pl-9 pr-9 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#f59e0b] focus:outline-none"
+                          className={`w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-2 pl-9 pr-9 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#f59e0b] focus:outline-none ${DVD_OFFLINE_DISABLED_CLASS}`}
                         />
                         {rawQuery && (
                           <button
@@ -846,7 +881,7 @@ export function DvdListsTab({
                         )}
                       </div>
 
-                      {results.length > 0 && (
+                      {results.length > 0 && !isOffline && (
                         <div className="space-y-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
                           {results.map((it) => {
                             const alreadyByActive = Boolean(
@@ -967,11 +1002,13 @@ export function DvdListsTab({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
+              disabled={isOffline}
+              title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
               onClick={() => {
                 setNewPermName('');
                 setCreatingPerm((v) => !v);
               }}
-              className="inline-flex items-center gap-1.5 rounded-2xl bg-zinc-100 px-4 py-2 text-xs font-bold text-black transition hover:bg-white"
+              className={`inline-flex items-center gap-1.5 rounded-2xl bg-zinc-100 px-4 py-2 text-xs font-bold text-black transition hover:bg-white ${DVD_OFFLINE_DISABLED_CLASS}`}
             >
               <Plus className="h-4 w-4" />
               Nouvelle liste permanente
@@ -1115,22 +1152,32 @@ export function DvdListsTab({
                           <div className="flex shrink-0 items-center gap-1">
                             <button
                               type="button"
+                              disabled={isOffline}
                               onClick={() => {
                                 setEditingPermId(list.id);
                                 setEditPermName(list.name);
                               }}
                               aria-label={`Renommer ${list.name}`}
-                              title="Renommer"
-                              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                              title={
+                                isOffline
+                                  ? DVD_OFFLINE_WRITE_MESSAGE
+                                  : 'Renommer'
+                              }
+                              className={`flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] ${DVD_OFFLINE_DISABLED_CLASS}`}
                             >
                               <Pencil className="h-3.5 w-3.5" />
                             </button>
                             <button
                               type="button"
+                              disabled={isOffline}
                               onClick={() => setPendingDeletePerm(list)}
                               aria-label={`Supprimer ${list.name}`}
-                              title="Supprimer la liste permanente"
-                              className="flex h-9 w-9 items-center justify-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-500/20"
+                              title={
+                                isOffline
+                                  ? DVD_OFFLINE_WRITE_MESSAGE
+                                  : 'Supprimer la liste permanente'
+                              }
+                              className={`flex h-9 w-9 items-center justify-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-500/20 ${DVD_OFFLINE_DISABLED_CLASS}`}
                             >
                               <Trash2 className="h-4 w-4" />
                             </button>
@@ -1146,6 +1193,8 @@ export function DvdListsTab({
                         <input
                           type="search"
                           inputMode="search"
+                          disabled={isOffline}
+                          title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                           value={rawQuery}
                           onChange={(e) =>
                             setPermSearchByList((prev) => ({
@@ -1154,7 +1203,7 @@ export function DvdListsTab({
                             }))
                           }
                           placeholder="Ajouter un film ou une série…"
-                          className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-2 pl-9 pr-9 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-zinc-400 focus:outline-none"
+                          className={`w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-2 pl-9 pr-9 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-zinc-400 focus:outline-none ${DVD_OFFLINE_DISABLED_CLASS}`}
                         />
                         {rawQuery && (
                           <button
@@ -1173,13 +1222,13 @@ export function DvdListsTab({
                         )}
                       </div>
 
-                      {results.length > 0 && (
+                      {results.length > 0 && !isOffline && (
                         <div className="space-y-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
                           {results.map((it) => (
                             <button
                               key={it.id}
                               type="button"
-                              disabled={busy}
+                              disabled={busy || isOffline}
                               onClick={async () => {
                                 setBusy(true);
                                 try {

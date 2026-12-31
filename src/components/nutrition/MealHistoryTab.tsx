@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import {
   BookOpen,
+  Braces,
   Calendar,
   Check,
   Copy,
@@ -39,6 +40,7 @@ import {
   sumMacros,
 } from '@/lib/nutrition';
 import type { FoodInput, MealInput, MealItemInput } from '@/lib/dataStore';
+import { buildFoodJsonExport, buildMealJsonExport } from '@/lib/jsonExport';
 import { MacroSummaryRow } from '@/components/MacroSummaryRow';
 import { SugarSourceBadge } from '@/components/SugarSourceSelector';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -65,6 +67,39 @@ interface MealHistoryTabProps {
   ) => Promise<void>;
   onDeleteMeal: (mealId: string) => Promise<void>;
   onNotify: (message: string, tone?: 'success' | 'error') => void;
+}
+
+async function copyJsonToClipboard(payload: unknown): Promise<boolean> {
+  const text = JSON.stringify(payload, null, 2);
+  if (typeof navigator !== 'undefined' && typeof navigator.clipboard?.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fallback below (e.g. Safari iOS / restricted clipboard permission)
+    }
+  }
+  if (typeof document === 'undefined') return false;
+  let textarea: HTMLTextAreaElement | null = null;
+  try {
+    textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.top = '0';
+    textarea.style.left = '-9999px';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.select();
+    textarea.setSelectionRange(0, text.length);
+    return document.execCommand('copy');
+  } catch {
+    return false;
+  } finally {
+    if (textarea && textarea.parentNode) {
+      textarea.parentNode.removeChild(textarea);
+    }
+  }
 }
 
 export function MealHistoryTab({
@@ -321,7 +356,7 @@ export function MealHistoryTab({
         );
       })}
 
-      {/* Menu rapide Copier (3 options) */}
+      {/* Menu rapide Copier (4 options) */}
       {copyMenuMeal && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-3 backdrop-blur-sm sm:items-center">
           <div className="w-full max-w-sm space-y-2 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 shadow-2xl">
@@ -378,6 +413,26 @@ export function MealHistoryTab({
               className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 text-left text-xs font-semibold text-emerald-700 dark:text-[#10b981] hover:border-[#10b981]"
             >
               Charger dans « Repas &amp; Aliments » pour ajuster
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                const target = copyMenuMeal;
+                setCopyMenuMeal(null);
+                const ok = await copyJsonToClipboard(buildMealJsonExport(target));
+                if (ok) {
+                  onNotify('✓ JSON du repas copié', 'success');
+                } else {
+                  onNotify(
+                    'Impossible de copier le JSON dans le presse-papiers.',
+                    'error',
+                  );
+                }
+              }}
+              className="flex w-full items-center gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 text-left text-xs font-semibold text-violet-700 hover:border-violet-400 dark:text-violet-300 dark:hover:border-violet-400"
+            >
+              <Braces className="h-4 w-4 shrink-0 text-violet-600 dark:text-violet-400" />
+              Copier en JSON (format repas)
             </button>
           </div>
         </div>
@@ -509,6 +564,26 @@ export function MealHistoryTab({
               className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 text-left text-xs font-semibold text-emerald-700 dark:text-[#10b981] hover:border-[#10b981]"
             >
               Envoyer dans une nouvelle recette
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                const target = itemActionTarget;
+                setItemActionTarget(null);
+                const ok = await copyJsonToClipboard(buildFoodJsonExport(target));
+                if (ok) {
+                  onNotify("✓ JSON de l'aliment copié", 'success');
+                } else {
+                  onNotify(
+                    'Impossible de copier le JSON dans le presse-papiers.',
+                    'error',
+                  );
+                }
+              }}
+              className="flex w-full items-center gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 text-left text-xs font-semibold text-indigo-700 hover:border-indigo-400 dark:text-indigo-300 dark:hover:border-indigo-400"
+            >
+              <Braces className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
+              Copier en JSON (format aliment)
             </button>
           </div>
         </div>

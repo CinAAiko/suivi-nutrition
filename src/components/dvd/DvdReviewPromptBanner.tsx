@@ -6,11 +6,16 @@ import { Bell, Check, X } from 'lucide-react';
 import { formatFrenchDateShort, getPendingReviewPrompts } from '@/lib/dvd/domain';
 import type { DvdItemWithDetails, DvdMember } from '@/lib/dvd/types';
 import { DvdStarRating } from './DvdStarRating';
+import {
+  DVD_OFFLINE_DISABLED_CLASS,
+  DVD_OFFLINE_WRITE_MESSAGE,
+} from './DvdOfflineUi';
 
 interface DvdReviewPromptBannerProps {
   items: DvdItemWithDetails[];
   members: DvdMember[];
   activeMember: DvdMember | null;
+  isOffline?: boolean;
   onSaveReview: (
     watchId: string,
     patch: { rating: number | null; comment: string | null },
@@ -22,6 +27,7 @@ export function DvdReviewPromptBanner({
   items,
   members,
   activeMember,
+  isOffline = false,
   onSaveReview,
   onDismiss,
 }: DvdReviewPromptBannerProps) {
@@ -85,6 +91,8 @@ export function DvdReviewPromptBanner({
                 <div className="flex shrink-0 items-center gap-1.5">
                   <button
                     type="button"
+                    disabled={isOffline}
+                    title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                     onClick={() => {
                       if (isOpen) {
                         setOpenWatchId(null);
@@ -94,13 +102,14 @@ export function DvdReviewPromptBanner({
                         setComment(watch.comment ?? '');
                       }
                     }}
-                    className="rounded-xl bg-[#f59e0b] px-2.5 py-1.5 text-[11px] font-bold text-black"
+                    className={`rounded-xl bg-[#f59e0b] px-2.5 py-1.5 text-[11px] font-bold text-black ${DVD_OFFLINE_DISABLED_CLASS}`}
                   >
                     Noter / Commenter
                   </button>
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={busy || isOffline}
+                    title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                     onClick={async () => {
                       setBusy(true);
                       try {
@@ -111,7 +120,7 @@ export function DvdReviewPromptBanner({
                       }
                     }}
                     aria-label="Ignorer ce rappel"
-                    className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    className={`inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] ${DVD_OFFLINE_DISABLED_CLASS}`}
                   >
                     <X className="h-3 w-3" />
                     Ignorer
@@ -139,7 +148,8 @@ export function DvdReviewPromptBanner({
                     </button>
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || isOffline}
+                      title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                       onClick={async () => {
                         setBusy(true);
                         try {
@@ -152,7 +162,7 @@ export function DvdReviewPromptBanner({
                           setBusy(false);
                         }
                       }}
-                      className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-[#f59e0b] py-2 text-xs font-bold text-black disabled:opacity-40"
+                      className={`inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-[#f59e0b] py-2 text-xs font-bold text-black ${DVD_OFFLINE_DISABLED_CLASS}`}
                     >
                       <Check className="h-3.5 w-3.5" />
                       Enregistrer

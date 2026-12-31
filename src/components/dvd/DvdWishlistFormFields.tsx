@@ -1,7 +1,7 @@
 'use client';
 
-import { useMemo } from 'react';
-import { AlertCircle, ChevronDown, Film, Star, Tv } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { AlertCircle, ChevronDown, Film, Star, Tv, ZoomIn } from 'lucide-react';
 import {
   mapGeminiFormatToWishlistFormat,
   mergeTmdbIntoWishlistDraft,
@@ -18,6 +18,7 @@ import {
 } from '@/lib/dvd/types';
 import type { TmdbMappedItem } from '@/lib/tmdb/mapper';
 import { DvdPoster } from './DvdPoster';
+import { DvdPosterPickerModal } from './DvdPosterPickerModal';
 import { DvdTagInput } from './DvdTagInput';
 import { DvdTmdbSearchBar } from './DvdTmdbSearchBar';
 
@@ -207,6 +208,8 @@ export function WishlistFormFields({
   duplicateLabel,
 }: WishlistFormFieldsProps) {
   const isSeries = form.media_type === 'series';
+  const [posterPickerOpen, setPosterPickerOpen] = useState(false);
+  const canOpenPosterPicker = Boolean(form.poster_url.trim() || form.tmdb_id);
 
   const detailsSummary = useMemo(() => {
     const parts: string[] = [];
@@ -330,13 +333,32 @@ export function WishlistFormFields({
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-[164px_1fr] md:items-start">
           <div className="space-y-2">
-            <div className="mx-auto w-36 overflow-hidden rounded-xl border border-[var(--border-subtle)] md:w-full">
-              <DvdPoster
-                posterUrl={form.poster_url || null}
-                title={form.title_fr || 'Aperçu'}
-                mediaType={form.media_type}
-              />
-            </div>
+            {canOpenPosterPicker ? (
+              <button
+                type="button"
+                onClick={() => setPosterPickerOpen(true)}
+                aria-label={`Agrandir ou changer l'affiche de ${form.title_fr || 'ce titre'}`}
+                title="Agrandir / changer l'affiche"
+                className="group relative mx-auto block w-36 cursor-zoom-in overflow-hidden rounded-xl border border-[var(--border-subtle)] text-left transition hover:border-[#f59e0b]/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#f59e0b] md:w-full"
+              >
+                <DvdPoster
+                  posterUrl={form.poster_url || null}
+                  title={form.title_fr || 'Aperçu'}
+                  mediaType={form.media_type}
+                />
+                <span className="pointer-events-none absolute bottom-1.5 right-1.5 flex h-7 w-7 items-center justify-center rounded-lg border border-white/20 bg-black/70 text-white shadow-sm backdrop-blur-sm transition group-hover:bg-[#f59e0b] group-hover:text-black">
+                  <ZoomIn className="h-3.5 w-3.5" />
+                </span>
+              </button>
+            ) : (
+              <div className="mx-auto w-36 overflow-hidden rounded-xl border border-[var(--border-subtle)] md:w-full">
+                <DvdPoster
+                  posterUrl={form.poster_url || null}
+                  title={form.title_fr || 'Aperçu'}
+                  mediaType={form.media_type}
+                />
+              </div>
+            )}
             <div>
               <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                 URL de l&apos;affiche
@@ -631,6 +653,18 @@ export function WishlistFormFields({
           className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#f59e0b] focus:outline-none"
         />
       </section>
+
+      <DvdPosterPickerModal
+        isOpen={posterPickerOpen}
+        title={form.title_fr || 'Affiche'}
+        currentPosterUrl={form.poster_url || null}
+        tmdbId={form.tmdb_id}
+        mediaType={form.media_type === 'series' ? 'tv' : 'movie'}
+        onConfirm={(newPosterUrl) =>
+          onChange({ ...form, poster_url: newPosterUrl })
+        }
+        onClose={() => setPosterPickerOpen(false)}
+      />
     </div>
   );
 }

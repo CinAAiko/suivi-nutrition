@@ -85,11 +85,22 @@ import {
 } from '@/components/MacroInputsGrid';
 import { MacroSummaryRow } from '@/components/MacroSummaryRow';
 import { SugarSourceSelector } from '@/components/SugarSourceSelector';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import {
+  clearMealDraft,
+  hasMealDraftContent,
+  loadMealDraft,
+  saveMealDraft,
+} from '@/lib/mealDraft';
 import { EditFoodModal } from './EditFoodModal';
 import { EditItemMacrosModal } from './EditItemMacrosModal';
 
 type SourceMode = 'catalog' | 'manual' | 'history';
 type HistorySubMode = 'items' | 'meals';
+
+// Mémorise le dernier profil hydraté dans la session courante afin de n'afficher
+// la pastille « Brouillon restauré » qu'au chargement de l'app ou au changement de profil.
+let lastHydratedSessionProfileId: string | null = null;
 
 interface MealComposerTabProps {
   profileId: string;
@@ -160,6 +171,14 @@ export function MealComposerTab({
   const titleBlurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [note, setNote] = useState('');
   const [savingMeal, setSavingMeal] = useState(false);
+  const [hydratedProfileId, setHydratedProfileId] = useState<string | null>(null);
+  const [restoredDraftBadge, setRestoredDraftBadge] = useState(false);
+  const [confirmClearDraftOpen, setConfirmClearDraftOpen] = useState(false);
+  const skipNextSaveRef = useRef(false);
+  const draftItemsRef = useRef(draftItems);
+  draftItemsRef.current = draftItems;
+  const preselectedDateRef = useRef(preselectedDate);
+  preselectedDateRef.current = preselectedDate;
 
   // Catalog state
   const [catalogSearch, setCatalogSearch] = useState('');
@@ -172,6 +191,7 @@ export function MealComposerTab({
   const [decomposeRecipe, setDecomposeRecipe] = useState(false);
   const [catalogAddedConfirmation, setCatalogAddedConfirmation] = useState<string | null>(null);
   const catalogConfirmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const catalogQtyInputRef = useRef<HTMLInputElement | null>(null);
   const [editingFood, setEditingFood] = useState<Food | null>(null);
   const [editingDraftItem, setEditingDraftItem] =
     useState<DraftMealItem | null>(null);
@@ -228,6 +248,96 @@ export function MealComposerTab({
     });
     setSourceMode('manual');
   };
+
+  // Restore persisted meal draft on mount or profile switch (TTL 12 h)
+  useEffect(() => {
+    const isLoadOrProfileSwitch = lastHydratedSessionProfileId !== profileId;
+    lastHydratedSessionProfileId = profileId;
+
+    const restored = loadMealDraft(profileId);
+    const currentItems = draftItemsRef.current;
+    const incomingDate = preselectedDateRef.current;
+
+    if (restored) {
+      setMealTitle(restored.title);
+      setNote(restored.note);
+      setTimeHHmm(restored.time);
+      setLocalDate(incomingDate || restored.local_date);
+
+      if (currentItems.length === 0) {
+        setDraftItems(restored.items);
+        skipNextSaveRef.current = !incomingDate;
+      } else if (isLoadOrProfileSwitch) {
+        const restoredIds = new Set(restored.items.map((it) => it.clientId));
+        setDraftItems([
+          ...restored.items,
+          ...currentItems.filter((it) => !restoredIds.has(it.clientId)),
+        ]);
+        skipNextSaveRef.current = false;
+      } else {
+        skipNextSaveRef.current =
+          !incomingDate &&
+          currentItems.length === restored.items.length &&
+          currentItems.every(
+            (it, idx) => it.clientId === restored.items[idx]?.clientId,
+          );
+      }
+
+      if (isLoadOrProfileSwitch) {
+        setRestoredDraftBadge(true);
+      }
+    } else {
+      setRestoredDraftBadge(false);
+      const nowDate = incomingDate || getTodayLocalDate();
+      const nowTime = getCurrentLocalTime();
+      setLocalDate(nowDate);
+      setTimeHHmm(nowTime);
+      setMealTitle(getDefaultMealTitleForTime(nowTime));
+      setNote('');
+
+      if (isLoadOrProfileSwitch && currentItems.length === 0) {
+        skipNextSaveRef.current = true;
+      } else if (currentItems.length > 0) {
+        skipNextSaveRef.current = false;
+      }
+    }
+
+    setQtyInputs({});
+    setHydratedProfileId(profileId);
+  }, [profileId, setDraftItems]);
+
+  // Auto-hide « Brouillon restauré » badge after ~2.5 s
+  useEffect(() => {
+    if (!restoredDraftBadge) return;
+    const timer = setTimeout(() => {
+      setRestoredDraftBadge(false);
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, [restoredDraftBadge]);
+
+  // Persist meal draft automatically per profile (clears key when empty)
+  useEffect(() => {
+    if (hydratedProfileId !== profileId) return;
+    if (skipNextSaveRef.current) {
+      skipNextSaveRef.current = false;
+      return;
+    }
+    saveMealDraft(profileId, {
+      items: draftItems,
+      title: mealTitle,
+      note,
+      local_date: localDate,
+      time: timeHHmm,
+    });
+  }, [
+    profileId,
+    hydratedProfileId,
+    draftItems,
+    mealTitle,
+    note,
+    localDate,
+    timeHHmm,
+  ]);
 
   // Handle preselected date coming from DailySummaryTab
   useEffect(() => {
@@ -347,6 +457,16 @@ export function MealComposerTab({
     () => recipes.find((r) => r.id === selectedRecipeId) ?? null,
     [recipes, selectedRecipeId],
   );
+
+  const hasSelectedCatalogItem = Boolean(selectedFood || selectedRecipe);
+
+  useEffect(() => {
+    if (sourceMode !== 'catalog' || !hasSelectedCatalogItem) return;
+    const input = catalogQtyInputRef.current;
+    if (!input) return;
+    input.focus();
+    input.select();
+  }, [sourceMode, selectedFoodId, selectedRecipeId, hasSelectedCatalogItem]);
 
   const lastConsumedMaps = useMemo(
     () => buildLastConsumedMaps(catalogPastItems),
@@ -822,6 +942,8 @@ export function MealComposerTab({
         })),
       );
       const nowTime = getCurrentLocalTime();
+      clearMealDraft(profileId);
+      setRestoredDraftBadge(false);
       setDraftItems([]);
       setQtyInputs({});
       setMealTitle(getDefaultMealTitleForTime(nowTime));
@@ -837,6 +959,29 @@ export function MealComposerTab({
       setSavingMeal(false);
     }
   };
+
+  const handleConfirmClearDraft = () => {
+    const nowTime = getCurrentLocalTime();
+    clearMealDraft(profileId);
+    setRestoredDraftBadge(false);
+    setDraftItems([]);
+    setQtyInputs({});
+    setNote('');
+    setLocalDate(getTodayLocalDate());
+    setTimeHHmm(nowTime);
+    setMealTitle(getDefaultMealTitleForTime(nowTime));
+    setTitleDropdownOpen(false);
+    setTitleTypedSinceFocus(false);
+    setConfirmClearDraftOpen(false);
+    onNotify('Brouillon vidé.', 'success');
+  };
+
+  const canClearDraft = hasMealDraftContent({
+    items: draftItems,
+    title: mealTitle,
+    note,
+    time: timeHHmm,
+  });
 
   const catalogEmpty = foods.length === 0 && recipes.length === 0;
   const trimmedMealTitle = mealTitle.trim();
@@ -881,11 +1026,34 @@ export function MealComposerTab({
       {/* 2. Mon repas */}
       <section className="rounded-3xl border border-orange-300/70 bg-gradient-to-br from-white to-orange-50/55 p-4 shadow-[0_6px_22px_-6px_rgba(249,115,22,0.20)] dark:border-orange-500/40 dark:from-[#1c1c24] dark:to-orange-900/35 dark:shadow-[0_6px_24px_-6px_rgba(249,115,22,0.28)]">
         <div className="mb-3 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-[var(--text-primary)]">Mon repas</h2>
-            <span className="rounded-full border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 px-2.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
-              {draftItems.length} élément{draftItems.length > 1 ? 's' : ''}
-            </span>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">Mon repas</h2>
+              {restoredDraftBadge && (
+                <span
+                  role="status"
+                  aria-live="polite"
+                  className="shrink-0 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:border-[#10b981]/40 dark:bg-[#10b981]/15 dark:text-emerald-200"
+                >
+                  Brouillon restauré
+                </span>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <span className="rounded-full border border-[var(--border-subtle)] bg-zinc-100 px-2.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)] dark:bg-zinc-900">
+                {draftItems.length} élément{draftItems.length > 1 ? 's' : ''}
+              </span>
+              <button
+                type="button"
+                disabled={!canClearDraft}
+                onClick={() => setConfirmClearDraftOpen(true)}
+                aria-label="Vider le brouillon"
+                title="Vider le brouillon"
+                className="flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-zinc-100 text-[var(--text-secondary)] transition hover:border-red-300/80 hover:bg-red-500/10 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-[var(--border-subtle)] disabled:hover:bg-zinc-100 disabled:hover:text-[var(--text-secondary)] dark:bg-zinc-900 dark:hover:border-red-500/40 dark:hover:text-red-400 dark:disabled:hover:bg-zinc-900"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
           <div className="grid grid-cols-2 gap-2.5">
             <button
@@ -1027,14 +1195,24 @@ export function MealComposerTab({
               <input
                 type="text"
                 value={catalogSearch}
-                onChange={(e) => setCatalogSearch(e.target.value)}
+                onChange={(e) => {
+                  setCatalogSearch(e.target.value);
+                  if (selectedFoodId || selectedRecipeId) {
+                    handleClearCatalogSelection();
+                  }
+                }}
                 placeholder="Rechercher un aliment ou une recette..."
                 className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-2.5 pl-9 pr-9 text-[16px] text-[var(--text-primary)] placeholder-zinc-400 dark:placeholder-zinc-500 outline-none focus:border-[#10b981]"
               />
               {catalogSearch.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => setCatalogSearch('')}
+                  onClick={() => {
+                    setCatalogSearch('');
+                    if (selectedFoodId || selectedRecipeId) {
+                      handleClearCatalogSelection();
+                    }
+                  }}
                   aria-label="Effacer la recherche"
                   className="absolute right-2.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-[var(--text-muted)] transition hover:bg-zinc-200 hover:text-[var(--text-primary)] dark:hover:bg-zinc-800"
                 >
@@ -1043,140 +1221,6 @@ export function MealComposerTab({
               )}
             </div>
 
-            {catalogEmpty ? (
-              <div className="rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 text-center">
-                <p className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                  Le catalogue partagé est vide pour l&apos;instant.
-                </p>
-                <p className="mt-1 text-[11px] text-[var(--text-muted)]">
-                  Ajoutez votre premier aliment en mode Manuel ou créez une
-                  recette partagée.
-                </p>
-                <div className="mt-3 flex flex-wrap justify-center gap-2">
-                  <button
-                    type="button"
-                    onClick={onOpenFoodsTab}
-                    className="rounded-xl bg-[#10b981]/15 px-3 py-1.5 text-[11px] font-semibold text-emerald-700 dark:text-[#10b981]"
-                  >
-                    Ouvrir Aliments
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSourceMode('manual')}
-                    className="rounded-xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 px-3 py-1.5 text-[11px] font-semibold text-zinc-800 dark:text-zinc-200"
-                  >
-                    Aller à Manuel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onOpenRecipesTab}
-                    className="rounded-xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 px-3 py-1.5 text-[11px] font-semibold text-zinc-800 dark:text-zinc-200"
-                  >
-                    Ouvrir Recettes
-                  </button>
-                </div>
-              </div>
-            ) : catalogResults.items.length === 0 ? (
-              <p className="py-4 text-center text-xs text-[var(--text-muted)]">
-                Aucun résultat pour cette recherche.
-              </p>
-            ) : (
-              <div className="space-y-1.5">
-                {catalogResults.items.map((entry) => {
-                  if (entry.kind === 'recipe') {
-                    const { recipe } = entry;
-                    const isSelected = selectedRecipeId === recipe.id;
-                    return (
-                      <div
-                        key={`r-${recipe.id}`}
-                        onClick={() => handleSelectRecipe(recipe)}
-                        role="button"
-                        tabIndex={0}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            handleSelectRecipe(recipe);
-                          }
-                        }}
-                        className={`cursor-pointer rounded-2xl border p-2.5 transition ${
-                          isSelected
-                            ? 'border-[#10b981] bg-[#10b981]/10'
-                            : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)]'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex min-w-0 items-start gap-2">
-                            <BookOpen className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-                            <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 break-words">
-                              <span className="break-words text-xs font-semibold text-[var(--text-primary)]">
-                                {recipe.name}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  }
-
-                  const { food } = entry;
-                  const isSelected = selectedFoodId === food.id;
-                  const defaultBadge = formatFoodDefaultBadge(food);
-                  return (
-                    <div
-                      key={`f-${food.id}`}
-                      onClick={() => handleSelectFood(food)}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          handleSelectFood(food);
-                        }
-                      }}
-                      className={`cursor-pointer rounded-2xl border p-2.5 transition ${
-                        isSelected
-                          ? 'border-[#10b981] bg-[#10b981]/10'
-                          : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)]'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex min-w-0 items-start gap-2">
-                          <Apple className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                          <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 break-words">
-                            <span className="break-words text-xs font-semibold text-[var(--text-primary)]">
-                              {food.name}
-                            </span>
-                            {defaultBadge && (
-                              <span className="text-[11px] font-medium tabular-nums text-[var(--text-secondary)]">
-                                {defaultBadge}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setEditingFood(food);
-                          }}
-                          aria-label={`Modifier ${food.name}`}
-                          className="shrink-0 rounded-lg p-1 text-[var(--text-muted)] hover:bg-zinc-200 hover:text-[var(--text-primary)] dark:hover:bg-zinc-800"
-                        >
-                          <Pencil className="h-3 w-3" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-
-                {catalogResults.isSearching &&
-                  catalogResults.totalMatches > CATALOG_MAX_VISIBLE && (
-                    <p className="pt-1 text-center text-[11px] text-[var(--text-muted)]">
-                      {CATALOG_MAX_VISIBLE} sur {catalogResults.totalMatches} résultats — affine ta recherche
-                    </p>
-                  )}
-              </div>
-            )}
-
-            {/* Panneau de quantité quand un aliment ou une recette est sélectionné */}
             {selectedFood || selectedRecipe ? (
               <div className="space-y-2.5 rounded-2xl border border-[#10b981]/40 bg-[#10b981]/5 p-3">
                 <div className="flex items-start justify-between gap-2">
@@ -1206,6 +1250,7 @@ export function MealComposerTab({
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
                     <input
+                      ref={catalogQtyInputRef}
                       type="text"
                       inputMode="decimal"
                       value={catalogQty}
@@ -1274,21 +1319,158 @@ export function MealComposerTab({
                   Ajouter l&apos;aliment au repas
                 </button>
               </div>
-            ) : catalogAddedConfirmation ? (
-              <div
-                role="status"
-                aria-live="polite"
-                className="flex items-start gap-1.5 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2.5 text-xs font-medium text-emerald-800 dark:border-[#10b981]/40 dark:bg-[#10b981]/15 dark:text-emerald-200"
-              >
-                <span
-                  aria-hidden="true"
-                  className="shrink-0 font-bold text-emerald-700 dark:text-[#10b981]"
-                >
-                  ✓
-                </span>
-                <span className="break-words">{catalogAddedConfirmation}</span>
-              </div>
-            ) : null}
+            ) : (
+              <>
+                {catalogEmpty ? (
+                  <div className="rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 text-center">
+                    <p className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                      Le catalogue partagé est vide pour l&apos;instant.
+                    </p>
+                    <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+                      Ajoutez votre premier aliment en mode Manuel ou créez une
+                      recette partagée.
+                    </p>
+                    <div className="mt-3 flex flex-wrap justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={onOpenFoodsTab}
+                        className="rounded-xl bg-[#10b981]/15 px-3 py-1.5 text-[11px] font-semibold text-emerald-700 dark:text-[#10b981]"
+                      >
+                        Ouvrir Aliments
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSourceMode('manual')}
+                        className="rounded-xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 px-3 py-1.5 text-[11px] font-semibold text-zinc-800 dark:text-zinc-200"
+                      >
+                        Aller à Manuel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onOpenRecipesTab}
+                        className="rounded-xl border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 px-3 py-1.5 text-[11px] font-semibold text-zinc-800 dark:text-zinc-200"
+                      >
+                        Ouvrir Recettes
+                      </button>
+                    </div>
+                  </div>
+                ) : catalogResults.items.length === 0 ? (
+                  <p className="py-4 text-center text-xs text-[var(--text-muted)]">
+                    Aucun résultat pour cette recherche.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {catalogResults.items.map((entry) => {
+                      if (entry.kind === 'recipe') {
+                        const { recipe } = entry;
+                        const isSelected = selectedRecipeId === recipe.id;
+                        return (
+                          <div
+                            key={`r-${recipe.id}`}
+                            onClick={() => handleSelectRecipe(recipe)}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                handleSelectRecipe(recipe);
+                              }
+                            }}
+                            className={`cursor-pointer rounded-2xl border p-2.5 transition ${
+                              isSelected
+                                ? 'border-[#10b981] bg-[#10b981]/10'
+                                : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)]'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex min-w-0 items-start gap-2">
+                                <BookOpen className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                                <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 break-words">
+                                  <span className="break-words text-xs font-semibold text-[var(--text-primary)]">
+                                    {recipe.name}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      const { food } = entry;
+                      const isSelected = selectedFoodId === food.id;
+                      const defaultBadge = formatFoodDefaultBadge(food);
+                      return (
+                        <div
+                          key={`f-${food.id}`}
+                          onClick={() => handleSelectFood(food)}
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              handleSelectFood(food);
+                            }
+                          }}
+                          className={`cursor-pointer rounded-2xl border p-2.5 transition ${
+                            isSelected
+                              ? 'border-[#10b981] bg-[#10b981]/10'
+                              : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex min-w-0 items-start gap-2">
+                              <Apple className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                              <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 break-words">
+                                <span className="break-words text-xs font-semibold text-[var(--text-primary)]">
+                                  {food.name}
+                                </span>
+                                {defaultBadge && (
+                                  <span className="text-[11px] font-medium tabular-nums text-[var(--text-secondary)]">
+                                    {defaultBadge}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setEditingFood(food);
+                              }}
+                              aria-label={`Modifier ${food.name}`}
+                              className="shrink-0 rounded-lg p-1 text-[var(--text-muted)] hover:bg-zinc-200 hover:text-[var(--text-primary)] dark:hover:bg-zinc-800"
+                            >
+                              <Pencil className="h-3 w-3" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {catalogResults.isSearching &&
+                      catalogResults.totalMatches > CATALOG_MAX_VISIBLE && (
+                        <p className="pt-1 text-center text-[11px] text-[var(--text-muted)]">
+                          {CATALOG_MAX_VISIBLE} sur {catalogResults.totalMatches} résultats — affine ta recherche
+                        </p>
+                      )}
+                  </div>
+                )}
+
+                {catalogAddedConfirmation && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="flex items-start gap-1.5 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2.5 text-xs font-medium text-emerald-800 dark:border-[#10b981]/40 dark:bg-[#10b981]/15 dark:text-emerald-200"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="shrink-0 font-bold text-emerald-700 dark:text-[#10b981]"
+                    >
+                      ✓
+                    </span>
+                    <span className="break-words">{catalogAddedConfirmation}</span>
+                  </div>
+                )}
+              </>
+            )}
           </div>
         )}
 
@@ -2082,6 +2264,16 @@ export function MealComposerTab({
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={confirmClearDraftOpen}
+        title="Vider le brouillon ?"
+        description="Les aliments ajoutés, le titre et la note en cours seront supprimés. Vos repas déjà enregistrés ne seront pas affectés."
+        confirmLabel="Vider"
+        cancelLabel="Annuler"
+        tone="danger"
+        onConfirm={handleConfirmClearDraft}
+        onCancel={() => setConfirmClearDraftOpen(false)}
+      />
     </div>
   );
 }

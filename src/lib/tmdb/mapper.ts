@@ -1,5 +1,6 @@
 import type { DvdMediaType } from '@/lib/dvd/types';
 
+export const TMDB_IMAGE_BASE_W185 = 'https://image.tmdb.org/t/p/w185';
 export const TMDB_IMAGE_BASE_W500 = 'https://image.tmdb.org/t/p/w500';
 
 export type TmdbMediaType = 'movie' | 'tv';
@@ -50,6 +51,31 @@ export interface TmdbPosterImage {
   file_path?: string | null;
   vote_average?: number;
   vote_count?: number;
+  width?: number;
+  height?: number;
+}
+
+export interface TmdbNormalizedPoster {
+  file_path: string;
+  iso_639_1: string | null;
+  vote_average: number;
+  vote_count: number;
+  width: number;
+  height: number;
+  thumb_url: string;
+  preview_url: string;
+}
+
+export interface TmdbPosterLanguageOption {
+  code: string;
+  label: string;
+  count: number;
+}
+
+export interface TmdbImagesResponse {
+  posters: TmdbNormalizedPoster[];
+  languages: TmdbPosterLanguageOption[];
+  error?: string;
 }
 
 const MAX_CAST_MEMBERS = 15;
@@ -107,7 +133,7 @@ export function formatLanguageLabelFr(isoCode: string): string {
     const resolved = displayNames.of(cleaned);
     if (resolved && resolved.trim()) {
       const text = resolved.trim();
-      if (text.toLowerCase() === cleaned && !/^[a-z]{2,3}(-[a-z0-9]+)*$/i.test(cleaned)) {
+      if (text.toLowerCase() === cleaned) {
         return cleaned.toUpperCase();
       }
       return text.charAt(0).toUpperCase() + text.slice(1);
@@ -438,4 +464,135 @@ export function evaluateTmdbConfidence(
   }
 
   return 'matched';
+}
+
+const TMDB_IMAGE_PATH_RE = /^https?:\/\/image\.tmdb\.org\/t\/p\/[^/]+(\/[^?#]+)/i;
+
+export function extractTmdbFilePath(url: string | null | undefined): string | null {
+  const cleaned = toNonEmptyString(url);
+  if (!cleaned) return null;
+  const match = TMDB_IMAGE_PATH_RE.exec(cleaned);
+  return match ? match[1] : null;
+}
+
+export function isSamePosterUrl(
+  urlA: string | null | undefined,
+  urlB: string | null | undefined,
+): boolean {
+  const a = toNonEmptyString(urlA);
+  const b = toNonEmptyString(urlB);
+  if (!a || !b) return false;
+  const pathA = extractTmdbFilePath(a);
+  const pathB = extractTmdbFilePath(b);
+  if (pathA && pathB) return pathA === pathB;
+  return a === b;
+}
+
+function toFiniteNonNegative(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+    ? value
+    : 0;
+}
+
+function toFiniteIntNonNegative(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+    ? Math.round(value)
+    : 0;
+}
+
+export function mapTmdbImagesResponse(
+  raw: Record<string, unknown>,
+): TmdbImagesResponse {
+  const rawPosters = Array.isArray(raw.posters) ? raw.posters : [];
+  const seenPaths = new Set<string>();
+  const posters: TmdbNormalizedPoster[] = [];
+
+  for (const entry of rawPosters) {
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+    const rawPath = toNonEmptyString(obj.file_path);
+    if (!rawPath) continue;
+    const filePath = rawPath.startsWith('/') ? rawPath : `/${rawPath}`;
+    if (seenPaths.has(filePath)) continue;
+    seenPaths.add(filePath);
+
+    const rawLang = toNonEmptyString(obj.iso_639_1);
+    const iso = rawLang ? rawLang.toLowerCase() : null;
+
+    posters.push({
+      file_path: filePath,
+      iso_639_1: iso,
+      vote_average: toFiniteNonNegative(obj.vote_average),
+      vote_count: toFiniteIntNonNegative(obj.vote_count),
+      width: toFiniteIntNonNegative(obj.width),
+      height: toFiniteIntNonNegative(obj.height),
+      thumb_url: `${TMDB_IMAGE_BASE_W185}${filePath}`,
+      preview_url: `${TMDB_IMAGE_BASE_W500}${filePath}`,
+    });
+  }
+
+  posters.sort((a, b) => {
+    const avgDiff = b.vote_average - a.vote_average;
+    if (avgDiff !== 0) return avgDiff;
+    const countDiff = b.vote_count - a.vote_count;
+    if (countDiff !== 0) return countDiff;
+    return b.width * b.height - a.width * a.height;
+  });
+
+  const countsByCode = new Map<string, number>();
+  for (const poster of posters) {
+    const code = poster.iso_639_1 ?? 'null';
+    countsByCode.set(code, (countsByCode.get(code) ?? 0) + 1);
+  }
+
+  const getBaseName = (code: string): string =>
+    code === 'null' ? 'Sans texte' : formatLanguageLabelFr(code);
+
+  const getPriorityRank = (code: string): number => {
+    if (code === 'fr') return 0;
+    if (code === 'en') return 1;
+    if (code === 'null') return 2;
+    return 3;
+  };
+
+  const languages: TmdbPosterLanguageOption[] = Array.from(
+    countsByCode.entries(),
+  )
+    .map(([code, count]) => ({
+      code,
+      baseName: getBaseName(code),
+      count,
+    }))
+    .sort((a, b) => {
+      const rankDiff = getPriorityRank(a.code) - getPriorityRank(b.code);
+      if (rankDiff !== 0) return rankDiff;
+      return a.baseName.localeCompare(b.baseName, 'fr', {
+        sensitivity: 'base',
+      });
+    })
+    .map(({ code, baseName, count }) => ({
+      code,
+      label: `${baseName} (${count})`,
+      count,
+    }));
+
+  return { posters, languages };
+}
+
+export function selectInitialPosterLanguage(
+  languages: ReadonlyArray<TmdbPosterLanguageOption>,
+): { code: string; fallbackToEnglish: boolean } {
+  if (languages.some((l) => l.code === 'fr')) {
+    return { code: 'fr', fallbackToEnglish: false };
+  }
+  if (languages.some((l) => l.code === 'en')) {
+    return { code: 'en', fallbackToEnglish: true };
+  }
+  if (languages.some((l) => l.code === 'null')) {
+    return { code: 'null', fallbackToEnglish: false };
+  }
+  if (languages.length > 0) {
+    return { code: languages[0].code, fallbackToEnglish: false };
+  }
+  return { code: 'all', fallbackToEnglish: false };
 }

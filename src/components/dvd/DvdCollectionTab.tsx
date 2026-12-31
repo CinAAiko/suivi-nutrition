@@ -7,6 +7,7 @@ import {
   Dices,
   EyeOff,
   Filter,
+  Layers,
   LayoutGrid,
   List,
   Plus,
@@ -20,6 +21,7 @@ import {
   filterDvdItems,
   formatDuration,
   formatFamilyRating,
+  getDvdDuplicateCountMap,
   getItemFamilyRating,
   getSeriesMemberProgress,
   hasActiveCollectionFilters,
@@ -41,6 +43,11 @@ import {
   type DvdSortOption,
 } from '@/lib/dvd/types';
 import { DvdPoster } from './DvdPoster';
+import {
+  DVD_OFFLINE_DISABLED_CLASS,
+  DVD_OFFLINE_WRITE_MESSAGE,
+  DvdOfflineNoticeBanner,
+} from './DvdOfflineUi';
 
 interface DvdCollectionTabProps {
   items: DvdItemWithDetails[];
@@ -55,6 +62,7 @@ interface DvdCollectionTabProps {
   outItemCount: number;
   activeMemberPoolItemIds: Set<string>;
   poolCountByItemId: Map<string, number>;
+  isOffline?: boolean;
   onToggleRandomPool: (itemId: string) => void;
   onOpenDetail: (itemId: string) => void;
   onOpenAdd: () => void;
@@ -81,6 +89,7 @@ export function DvdCollectionTab({
   outItemCount,
   activeMemberPoolItemIds,
   poolCountByItemId,
+  isOffline = false,
   onToggleRandomPool,
   onOpenDetail,
   onOpenAdd,
@@ -144,6 +153,11 @@ export function DvdCollectionTab({
   const memberMap = useMemo(
     () => new Map(members.map((m) => [m.id, m])),
     [members],
+  );
+
+  const duplicateCountMap = useMemo(
+    () => getDvdDuplicateCountMap(items),
+    [items],
   );
 
   const focusFilterType = filters.focusFilter?.type ?? null;
@@ -270,6 +284,10 @@ export function DvdCollectionTab({
             const itemOwners = item.owner_member_ids
               .map((id) => memberMap.get(id))
               .filter((m): m is DvdMember => Boolean(m));
+            const duplicateCount =
+              item.tmdb_id !== null
+                ? (duplicateCountMap.get(item.tmdb_id) ?? 0)
+                : 0;
 
             return (
               <div
@@ -294,13 +312,14 @@ export function DvdCollectionTab({
                 }`}
               >
                 {/* Miniature affiche */}
-                <div className="w-[74px] shrink-0 overflow-hidden rounded-xl border border-[var(--border-subtle)] sm:w-[88px]">
+                <div className="aspect-[2/3] w-[74px] shrink-0 self-start overflow-hidden rounded-xl border border-[var(--border-subtle)] sm:w-[88px]">
                   <DvdPoster
                     posterUrl={item.poster_url}
                     title={item.title_fr}
                     mediaType={item.media_type}
                     year={item.year}
                     compact
+                    className="h-full w-full"
                   />
                 </div>
 
@@ -330,6 +349,20 @@ export function DvdCollectionTab({
                         <span className="rounded-md border border-[var(--border-subtle)] bg-zinc-100 dark:bg-zinc-900 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-700 dark:text-zinc-300">
                           {item.format}
                         </span>
+                        {item.boxset_id && (
+                          <span className="inline-flex items-center gap-0.5 rounded-md border border-[var(--border-subtle)] bg-zinc-100 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
+                            <Layers className="h-2.5 w-2.5 shrink-0" />
+                            Coffret
+                          </span>
+                        )}
+                        {duplicateCount >= 2 && (
+                          <span
+                            title={`${duplicateCount} exemplaires dans la collection`}
+                            className="rounded-md border border-[#f59e0b]/40 bg-[#f59e0b]/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300"
+                          >
+                            ×{duplicateCount}
+                          </span>
+                        )}
                         {isStreaming ? (
                           renderStreamingBadge(item.source_note, false)
                         ) : isOut ? (
@@ -376,8 +409,10 @@ export function DvdCollectionTab({
                     {activeMember && (
                       <button
                         type="button"
+                        disabled={isOffline}
                         onClick={(e) => {
                           e.stopPropagation();
+                          if (isOffline) return;
                           onToggleRandomPool(item.id);
                         }}
                         aria-label={
@@ -386,11 +421,13 @@ export function DvdCollectionTab({
                             : `Ajouter ${item.title_fr} au tirage`
                         }
                         title={
-                          inActivePool
-                            ? 'Dans votre tirage (cliquer pour retirer)'
-                            : 'Ajouter au tirage famille'
+                          isOffline
+                            ? DVD_OFFLINE_WRITE_MESSAGE
+                            : inActivePool
+                              ? 'Dans votre tirage (cliquer pour retirer)'
+                              : 'Ajouter au tirage famille'
                         }
-                        className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-1 text-[10px] font-bold transition active:scale-95 ${
+                        className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-1 text-[10px] font-bold transition active:scale-95 ${DVD_OFFLINE_DISABLED_CLASS} ${
                           inActivePool
                             ? 'border-[#f59e0b] bg-[#f59e0b] text-black'
                             : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-zinc-700 dark:text-zinc-300 hover:border-[#f59e0b]/70 hover:text-amber-800 dark:text-amber-200'
@@ -495,11 +532,16 @@ export function DvdCollectionTab({
               item.seasons.some((s) => s.presence_status === 'missing'));
           const memberId = activeMember?.id ?? '';
           const watchedMovie =
-            item.media_type === 'movie' && hasMemberWatchedMovie(item, memberId);
+            item.media_type === 'movie' &&
+            hasMemberWatchedMovie(item, memberId, items);
           const seriesProgress =
             item.media_type === 'series'
-              ? getSeriesMemberProgress(item, memberId)
+              ? getSeriesMemberProgress(item, memberId, items)
               : null;
+          const duplicateCount =
+            item.tmdb_id !== null
+              ? (duplicateCountMap.get(item.tmdb_id) ?? 0)
+              : 0;
           const inActivePool = activeMemberPoolItemIds.has(item.id);
           const totalPoolVotes = poolCountByItemId.get(item.id) ?? 0;
           const familyRating = getItemFamilyRating(item);
@@ -555,6 +597,20 @@ export function DvdCollectionTab({
                   <span className="rounded-lg bg-black/75 px-1.5 py-0.5 text-[9px] font-semibold text-zinc-200 backdrop-blur-sm">
                     {item.format}
                   </span>
+                  {item.boxset_id && (
+                    <span className="inline-flex items-center gap-0.5 rounded-lg bg-black/75 px-1.5 py-0.5 text-[9px] font-semibold text-zinc-200 backdrop-blur-sm">
+                      <Layers className="h-2.5 w-2.5 shrink-0" />
+                      Coffret
+                    </span>
+                  )}
+                  {duplicateCount >= 2 && (
+                    <span
+                      title={`${duplicateCount} exemplaires dans la collection`}
+                      className="rounded-lg border border-amber-400/50 bg-black/80 px-1.5 py-0.5 text-[9px] font-bold text-amber-300 backdrop-blur-sm"
+                    >
+                      ×{duplicateCount}
+                    </span>
+                  )}
                 </div>
 
                 {/* Badge haut droit : statut */}
@@ -576,8 +632,10 @@ export function DvdCollectionTab({
                 {activeMember && (
                   <button
                     type="button"
+                    disabled={isOffline}
                     onClick={(e) => {
                       e.stopPropagation();
+                      if (isOffline) return;
                       onToggleRandomPool(item.id);
                     }}
                     aria-label={
@@ -586,11 +644,13 @@ export function DvdCollectionTab({
                         : `Ajouter ${item.title_fr} au tirage`
                     }
                     title={
-                      inActivePool
-                        ? 'Dans votre tirage (cliquer pour retirer)'
-                        : 'Ajouter au tirage famille'
+                      isOffline
+                        ? DVD_OFFLINE_WRITE_MESSAGE
+                        : inActivePool
+                          ? 'Dans votre tirage (cliquer pour retirer)'
+                          : 'Ajouter au tirage famille'
                     }
-                    className={`absolute bottom-1.5 left-1.5 inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[9px] font-bold shadow backdrop-blur-sm transition active:scale-95 ${
+                    className={`absolute bottom-1.5 left-1.5 inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[9px] font-bold shadow backdrop-blur-sm transition active:scale-95 ${DVD_OFFLINE_DISABLED_CLASS} ${
                       inActivePool
                         ? 'border-[#f59e0b] bg-[#f59e0b] text-black'
                         : 'border-white/20 bg-black/75 text-zinc-200 hover:border-[#f59e0b]/70 hover:text-amber-200'
@@ -668,6 +728,8 @@ export function DvdCollectionTab({
 
   return (
     <div className="space-y-3">
+      {isOffline && <DvdOfflineNoticeBanner />}
+
       {/* Recherche + bouton Manquants / Prêtés */}
       <div className="space-y-2.5 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm dark:shadow-none p-3">
         <div className="relative">
@@ -1214,8 +1276,10 @@ export function DvdCollectionTab({
             ) : items.length === 0 ? (
               <button
                 type="button"
+                disabled={isOffline}
+                title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
                 onClick={onOpenAdd}
-                className="inline-flex items-center gap-1.5 rounded-2xl bg-[#f59e0b] px-4 py-2 text-xs font-bold text-black"
+                className={`inline-flex items-center gap-1.5 rounded-2xl bg-[#f59e0b] px-4 py-2 text-xs font-bold text-black ${DVD_OFFLINE_DISABLED_CLASS}`}
               >
                 <Plus className="h-4 w-4" />
                 Ajouter une œuvre
@@ -1294,9 +1358,11 @@ export function DvdCollectionTab({
       {/* Bouton flottant + (mobile uniquement, sidebar sur tablette/desktop) */}
       <button
         type="button"
+        disabled={isOffline}
+        title={isOffline ? DVD_OFFLINE_WRITE_MESSAGE : undefined}
         onClick={onOpenAdd}
         aria-label="Ajouter un film ou une série"
-        className="fixed bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] right-4 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-[#f59e0b] text-black shadow-2xl shadow-amber-500/30 transition active:scale-95 hover:bg-amber-400 md:hidden"
+        className={`fixed bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] right-4 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-[#f59e0b] text-black shadow-2xl shadow-amber-500/30 transition active:scale-95 hover:bg-amber-400 md:hidden ${DVD_OFFLINE_DISABLED_CLASS}`}
       >
         <Plus className="h-6 w-6" strokeWidth={2.5} />
       </button>

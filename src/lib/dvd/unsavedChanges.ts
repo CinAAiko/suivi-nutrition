@@ -58,6 +58,7 @@ function normSeasons(
   episode_count: number;
   year: number | null;
   poster_url: string | null;
+  ownership_type: 'physical' | 'streaming_only' | null;
   owner_member_ids: string[];
 }> {
   if (!Array.isArray(seasons)) return [];
@@ -67,6 +68,7 @@ function normSeasons(
       episode_count: Math.max(1, Math.round(s.episode_count || 1)),
       year: normInt(s.year),
       poster_url: normText(s.poster_url),
+      ownership_type: s.ownership_type ?? null,
       owner_member_ids: normStringList(s.owner_member_ids),
     }))
     .sort((a, b) => {

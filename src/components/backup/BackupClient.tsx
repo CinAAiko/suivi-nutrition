@@ -335,7 +335,7 @@ export function BackupClient() {
     }
     if (restoreSelection.dvd && parsedBackup?.actualCounts.dvd) {
       parts.push(
-        `DVDthèque Famille (${formatCount(sumCounts(parsedBackup.actualCounts.dvd))} lignes sur 13 tables)`,
+        `DVDthèque Famille (${formatCount(sumCounts(parsedBackup.actualCounts.dvd))} lignes sur 14 tables)`,
       );
     }
     const targetText = parts.join(' et ');
@@ -536,7 +536,7 @@ export function BackupClient() {
               1. État actuel des données
             </h2>
             <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-              Comptage exact en base (8 tables Nutrition &amp; 13 tables DVDthèque).
+              Comptage exact en base (8 tables Nutrition &amp; 14 tables DVDthèque).
             </p>
           </div>
           <button
@@ -616,7 +616,7 @@ export function BackupClient() {
                   <h3 className="text-sm font-semibold text-[var(--text-primary)]">
                     DVDthèque Famille
                   </h3>
-                  <p className="text-[11px] text-[var(--text-muted)]">13 tables</p>
+                  <p className="text-[11px] text-[var(--text-muted)]">14 tables</p>
                 </div>
               </div>
               <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-0.5 font-mono text-xs font-semibold tabular-nums text-amber-700 dark:text-amber-300">
@@ -699,7 +699,7 @@ export function BackupClient() {
             />
             <div className="min-w-0 flex-1">
               <div className="text-sm font-semibold text-[var(--text-primary)]">
-                DVDthèque Famille (13 tables)
+                DVDthèque Famille (14 tables)
               </div>
               <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
                 Membres, pièces, étagères, films/séries, saisons, visionnages et
@@ -928,7 +928,7 @@ export function BackupClient() {
                       className="h-4 w-4 accent-[#38bdf8]"
                     />
                     <span className="text-xs font-semibold text-[var(--text-primary)]">
-                      DVDthèque Famille (13 tables)
+                      DVDthèque Famille (14 tables)
                     </span>
                   </label>
                 )}
@@ -946,7 +946,7 @@ export function BackupClient() {
                 )}
               {parsedBackup.actualCounts.dvd &&
                 renderPreviewTable(
-                  'DVDthèque (13 tables)',
+                  'DVDthèque (14 tables)',
                   DVD_TABLE_DESCRIPTORS,
                   parsedBackup.actualCounts.dvd,
                   parsedBackup.metaCounts?.dvd,

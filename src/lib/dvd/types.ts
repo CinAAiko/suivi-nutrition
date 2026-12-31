@@ -124,6 +124,28 @@ export interface DvdLocation {
   created_at: string;
 }
 
+export interface DvdBoxset {
+  id: string;
+  name: string | null;
+  format: DvdFormat | null;
+  barcode: string | null;
+  location_id: string | null;
+  shelf_level: number | null;
+  owner_member_ids: string[];
+  note: string | null;
+  created_at: string;
+}
+
+export interface DvdBoxsetInput {
+  name?: string | null;
+  format?: DvdFormat | null;
+  barcode?: string | null;
+  location_id?: string | null;
+  shelf_level?: number | null;
+  owner_member_ids?: string[];
+  note?: string | null;
+}
+
 export interface DvdItem {
   id: string;
   media_type: DvdMediaType;
@@ -142,6 +164,7 @@ export interface DvdItem {
   poster_url: string | null;
   tmdb_id: number | null;
   barcode: string | null;
+  boxset_id: string | null;
   location_id: string | null;
   shelf_level: number | null;
   shelf_order: number | null;
@@ -162,6 +185,7 @@ export interface DvdSeason {
   episode_count: number;
   year: number | null;
   poster_url: string | null;
+  ownership_type: DvdOwnershipType | null;
   location_id: string | null;
   shelf_level: number | null;
   presence_status: DvdPresenceStatus | null;
@@ -344,6 +368,7 @@ export interface DvdSeasonInput {
   episode_count: number;
   year: number | null;
   poster_url?: string | null;
+  ownership_type?: DvdOwnershipType | null;
   location_id?: string | null;
   shelf_level?: number | null;
   presence_status?: DvdPresenceStatus | null;
@@ -369,6 +394,7 @@ export interface DvdItemInput {
   poster_url: string | null;
   tmdb_id: number | null;
   barcode: string | null;
+  boxset_id?: string | null;
   location_id: string | null;
   shelf_level: number | null;
   shelf_order: number | null;
@@ -403,6 +429,7 @@ export interface DvdBackupPayload {
   dvd_members: DvdMember[];
   dvd_rooms: DvdRoom[];
   dvd_locations: DvdLocation[];
+  dvd_boxsets: DvdBoxset[];
   dvd_items: DvdItem[];
   dvd_seasons: DvdSeason[];
   dvd_watches: DvdWatch[];
@@ -419,6 +446,7 @@ export interface DvdSnapshot {
   members: DvdMember[];
   rooms: DvdRoom[];
   locations: DvdLocation[];
+  boxsets: DvdBoxset[];
   items: DvdItemWithDetails[];
   randomPool: DvdRandomPoolEntry[];
   tempLists: DvdTempListWithDetails[];
@@ -426,6 +454,7 @@ export interface DvdSnapshot {
   wishlist: DvdWishlistItem[];
   poolTableMissing?: boolean;
   roomsTableMissing?: boolean;
+  boxsetsTableMissing?: boolean;
   listsTablesMissing?: boolean;
   wishlistTableMissing?: boolean;
 }
